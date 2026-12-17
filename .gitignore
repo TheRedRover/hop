@@ -1,0 +1,16 @@
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/CMakeUserPresets.json
+/.cache/
+/.local/
+/.private/
+/.env
+/.env.*
+/credentials/
+*.key
+*.pem
+*.p12
+*.csv
+!*.example.csv
