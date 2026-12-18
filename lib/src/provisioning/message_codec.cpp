@@ -182,8 +182,13 @@ std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8
 
     ZcborMessage message{};
     message.message_choice = choice::CONFIGURE;
-    message.configure_m =
-        configure{request.attempt_id, {borrow_string(request.credentials.ssid), settings}};
+    message.configure_m = configure{
+        request.attempt_id,
+        {
+            borrow_string(request.credentials.ssid),
+            settings,
+        },
+    };
     return write_message(message, output);
 }
 
