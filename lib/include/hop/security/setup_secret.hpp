@@ -1,11 +1,11 @@
-#ifndef HOP_LIB_INCLUDE_HOP_SETUP_SECRET_HPP
-#define HOP_LIB_INCLUDE_HOP_SETUP_SECRET_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
+#define HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
 
 #include <hop/detail/validation.hpp>
 #include <cstddef>
 #include <string_view>
 
-namespace hop {
+namespace hop::security {
 
 inline constexpr std::size_t SETUP_SECRET_HEX_LENGTH = 64;
 inline constexpr std::string_view SETUP_SECRET_ALPHABET = "0123456789abcdefABCDEF";
@@ -15,6 +15,6 @@ inline constexpr std::string_view SETUP_SECRET_ALPHABET = "0123456789abcdefABCDE
     return detail::matches_format(secret, SETUP_SECRET_HEX_LENGTH, SETUP_SECRET_ALPHABET);
 }
 
-} // namespace hop
+} // namespace hop::security
 
-#endif // HOP_LIB_INCLUDE_HOP_SETUP_SECRET_HPP
+#endif // HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
