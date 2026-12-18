@@ -18,7 +18,7 @@ void Daemon::process_configure(Configure request, const std::shared_ptr<ReplyQue
         return;
     }
 
-    const auto outcome = m_provisioning.handle_configure(request);
+    const auto outcome = m_provisioning.accept_attempt(request);
     if (const auto* rejection = std::get_if<Rejection>(&outcome)) {
         replies->enqueue(Error{request.attempt_id, static_cast<std::uint64_t>(*rejection)});
         return;
@@ -26,6 +26,10 @@ void Daemon::process_configure(Configure request, const std::shared_ptr<ReplyQue
 
     const auto accepted = std::get<Accepted>(outcome);
     replies->enqueue(accepted);
+    if (!m_provisioning.start_attempt(accepted.attempt_id)) {
+        return;
+    }
+
     m_wifi->start(accepted.attempt_id, std::move(request.credentials),
                   [this, connection = std::weak_ptr<ReplyQueue>{replies}](Result result) {
                       if (!m_provisioning.finish_attempt(result)) {

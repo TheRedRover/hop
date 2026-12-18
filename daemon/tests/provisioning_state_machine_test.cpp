@@ -19,7 +19,7 @@ TEST(ProvisioningStateMachine, ConfirmsAcceptedAttempt) {
     ProvisioningStateMachine state_machine;
     const Configure request{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    const auto outcome = state_machine.handle_configure(request);
+    const auto outcome = state_machine.accept_attempt(request);
     const auto* accepted = std::get_if<Accepted>(&outcome);
 
     ASSERT_NE(accepted, nullptr);
@@ -32,10 +32,10 @@ TEST(ProvisioningStateMachine, RejectsConcurrentRequest) {
     const Configure first{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
     const Configure second{43, {"other", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    const auto first_outcome = state_machine.handle_configure(first);
+    const auto first_outcome = state_machine.accept_attempt(first);
     ASSERT_NE(std::get_if<Accepted>(&first_outcome), nullptr);
 
-    const auto outcome = state_machine.handle_configure(second);
+    const auto outcome = state_machine.accept_attempt(second);
     ASSERT_TRUE(std::holds_alternative<Rejection>(outcome));
     EXPECT_EQ(std::get<Rejection>(outcome), Rejection::AttemptActive);
 }
@@ -45,26 +45,30 @@ TEST(ProvisioningStateMachine, RejectsInvalidCredentials) {
     ProvisioningStateMachine state_machine;
     const Configure request{42, {"HOP", PersonalAuth{"short", PersonalSecurity::Wpa2Wpa3}}};
 
-    const auto invalid = state_machine.handle_configure(request);
+    const auto invalid = state_machine.accept_attempt(request);
     ASSERT_TRUE(std::holds_alternative<Rejection>(invalid));
     EXPECT_EQ(std::get<Rejection>(invalid), Rejection::InvalidCredentials);
 
     const Configure corrected{43, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
-    const auto corrected_outcome = state_machine.handle_configure(corrected);
+    const auto corrected_outcome = state_machine.accept_attempt(corrected);
     const auto* accepted = std::get_if<Accepted>(&corrected_outcome);
 
     ASSERT_NE(accepted, nullptr);
     EXPECT_EQ(accepted->attempt_id, 43u);
 }
 
-/** Keep an active attempt when a completion carries another ID. */
-TEST(ProvisioningStateMachine, RejectsMismatchedCompletion) {
+/** Accept a completion only after a matching activation begins. */
+TEST(ProvisioningStateMachine, RequiresMatchingActivationBeforeCompletion) {
     ProvisioningStateMachine state_machine;
     const Configure request{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
     EXPECT_FALSE(state_machine.finish_attempt(Result{42, std::nullopt}));
-    const auto request_outcome = state_machine.handle_configure(request);
+    const auto request_outcome = state_machine.accept_attempt(request);
     ASSERT_NE(std::get_if<Accepted>(&request_outcome), nullptr);
+    EXPECT_FALSE(state_machine.finish_attempt(Result{42, std::nullopt}));
+    EXPECT_FALSE(state_machine.start_attempt(43));
+    ASSERT_TRUE(state_machine.start_attempt(42));
+    EXPECT_FALSE(state_machine.start_attempt(42));
     EXPECT_FALSE(state_machine.finish_attempt(Result{43, std::nullopt}));
     EXPECT_FALSE(state_machine.get_result(GetResult{42}));
     EXPECT_TRUE(state_machine.finish_attempt(Result{42, std::nullopt}));
@@ -76,15 +80,16 @@ TEST(ProvisioningStateMachine, AllowsNewAttemptAfterFailure) {
     const Configure first{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
     const Configure second{43, {"HOP", PersonalAuth{"betterpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    const auto first_outcome = state_machine.handle_configure(first);
+    const auto first_outcome = state_machine.accept_attempt(first);
     ASSERT_NE(std::get_if<Accepted>(&first_outcome), nullptr);
+    ASSERT_TRUE(state_machine.start_attempt(42));
     ASSERT_TRUE(state_machine.finish_attempt(Result{42, 0}));
 
-    const auto repeated = state_machine.handle_configure(first);
+    const auto repeated = state_machine.accept_attempt(first);
     ASSERT_TRUE(std::holds_alternative<Rejection>(repeated));
     EXPECT_EQ(std::get<Rejection>(repeated), Rejection::AttemptAlreadyCompleted);
 
-    const auto second_outcome = state_machine.handle_configure(second);
+    const auto second_outcome = state_machine.accept_attempt(second);
     ASSERT_NE(std::get_if<Accepted>(&second_outcome), nullptr);
 
     const auto previous = state_machine.get_result(GetResult{42});
@@ -100,11 +105,12 @@ TEST(ProvisioningStateMachine, ClosesConfigurationAfterSuccess) {
     const Configure first{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
     const Configure second{43, {"other", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    const auto first_outcome = state_machine.handle_configure(first);
+    const auto first_outcome = state_machine.accept_attempt(first);
     ASSERT_NE(std::get_if<Accepted>(&first_outcome), nullptr);
+    ASSERT_TRUE(state_machine.start_attempt(42));
     ASSERT_TRUE(state_machine.finish_attempt(Result{42, std::nullopt}));
 
-    const auto closed = state_machine.handle_configure(second);
+    const auto closed = state_machine.accept_attempt(second);
     ASSERT_TRUE(std::holds_alternative<Rejection>(closed));
     EXPECT_EQ(std::get<Rejection>(closed), Rejection::ConfigurationClosed);
 

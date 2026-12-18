@@ -3,8 +3,8 @@
 namespace hop::daemon {
 
 ProvisioningStateMachine::Outcome
-ProvisioningStateMachine::handle_configure(const Configure& request) {
-    if (m_active_attempt) {
+ProvisioningStateMachine::accept_attempt(const Configure& request) {
+    if (m_state.active_attempt) {
         return Rejection::AttemptActive;
     }
 
@@ -13,37 +13,48 @@ ProvisioningStateMachine::handle_configure(const Configure& request) {
     }
 
     const auto attempt_id = request.attempt_id;
-    if (m_latest_result) {
-        if (!m_latest_result->error_code) {
+    if (m_state.latest_result) {
+        if (!m_state.latest_result->error_code) {
             return Rejection::ConfigurationClosed;
         }
 
-        if (m_latest_result->attempt_id == attempt_id) {
+        if (m_state.latest_result->attempt_id == attempt_id) {
             return Rejection::AttemptAlreadyCompleted;
         }
     }
 
-    m_active_attempt = attempt_id;
-    return Accepted{attempt_id};
+    m_state.active_attempt = ActiveAttempt{attempt_id, AttemptPhase::Accepted};
+    return provisioning::Accepted{attempt_id};
 }
 
-bool ProvisioningStateMachine::finish_attempt(Result outcome) noexcept {
-    if (!m_active_attempt || *m_active_attempt != outcome.attempt_id) {
+bool ProvisioningStateMachine::start_attempt(provisioning::AttemptId attempt_id) noexcept {
+    auto& active = m_state.active_attempt;
+    if (!active || active->id != attempt_id || active->phase != AttemptPhase::Accepted) {
         return false;
     }
 
-    m_latest_result = outcome;
-    m_active_attempt.reset();
+    active->phase = AttemptPhase::Starting;
+    return true;
+}
+
+bool ProvisioningStateMachine::finish_attempt(Result outcome) noexcept {
+    const auto& active = m_state.active_attempt;
+    if (!active || active->id != outcome.attempt_id || active->phase != AttemptPhase::Starting) {
+        return false;
+    }
+
+    m_state.latest_result = outcome;
+    m_state.active_attempt.reset();
     return true;
 }
 
 std::optional<ProvisioningStateMachine::Result>
 ProvisioningStateMachine::get_result(GetResult query) const noexcept {
-    if (!m_latest_result || m_latest_result->attempt_id != query.attempt_id) {
+    if (!m_state.latest_result || m_state.latest_result->attempt_id != query.attempt_id) {
         return std::nullopt;
     }
 
-    return m_latest_result;
+    return m_state.latest_result;
 }
 
 } // namespace hop::daemon
