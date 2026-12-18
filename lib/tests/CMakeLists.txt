@@ -10,3 +10,9 @@ add_executable(hop_lib_tests
 target_link_libraries(hop_lib_tests PRIVATE hop GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME Protocol.MessageSchema
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/protocol/messages_test.py
+            ${PROJECT_SOURCE_DIR}/docs/protocol/messages.cddl)
+set_tests_properties(Protocol.MessageSchema PROPERTIES LABELS "lib;protocol")
