@@ -15,6 +15,7 @@ constexpr auto RESULT = ZcborMessage::message_result_m_c;
 constexpr auto GET_RESULT = ZcborMessage::message_get_result_m_c;
 constexpr auto ACKNOWLEDGE = ZcborMessage::message_acknowledge_m_c;
 constexpr auto ERROR = ZcborMessage::message_error_m_c;
+constexpr auto COMPATIBLE = personal_auth_r::personal_auth_compatible_m_c;
 constexpr auto SAE = personal_auth_r::personal_auth_sae_m_c;
 constexpr auto SUCCESS_RESULT = result_body_r::result_body_success_result_m_c;
 constexpr auto FAILED_RESULT = result_body_r::result_body_failed_result_m_c;
@@ -150,6 +151,40 @@ static std::optional<std::size_t> write_message(const ZcborMessage& message,
     }
 
     return written;
+}
+
+/**
+ * Borrow string storage for a synchronous zcbor encode call.
+ *
+ * @param value Bytes owned by the configuration request.
+ * @return A view that preserves the full byte length.
+ */
+static zcbor_string borrow_string(const std::string& value) {
+    return {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()};
+}
+
+std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8_t> output) {
+    if (!request.is_valid()) {
+        return std::nullopt;
+    }
+
+    const auto& auth = std::get<wifi::PersonalAuth>(request.credentials.auth);
+    const auto passphrase = borrow_string(auth.passphrase);
+    personal_auth_r settings{};
+
+    if (auth.security == wifi::PersonalSecurity::Wpa3Only) {
+        settings.personal_auth_choice = choice::SAE;
+        settings.sae_m = sae{passphrase};
+    } else {
+        settings.personal_auth_choice = choice::COMPATIBLE;
+        settings.compatible_m = compatible{passphrase};
+    }
+
+    ZcborMessage message{};
+    message.message_choice = choice::CONFIGURE;
+    message.configure_m =
+        configure{request.attempt_id, {borrow_string(request.credentials.ssid), settings}};
+    return write_message(message, output);
 }
 
 std::optional<std::size_t> encode(Accepted confirmation, std::span<std::uint8_t> output) {
