@@ -17,7 +17,8 @@ struct Configure {
     wifi::WifiCredentials credentials;
 
     /** Check whether the supplied network settings are valid. */
-    [[nodiscard]] bool is_valid() const noexcept {
+    [[nodiscard]]
+    bool is_valid() const noexcept {
         return wifi::is_valid_credentials(credentials);
     }
 };
@@ -64,7 +65,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param input CBOR bytes for a single provisioning message.
  * @return An owning message, or std::nullopt for invalid input or trailing bytes.
  */
-[[nodiscard]] std::optional<Message> decode(std::span<const std::uint8_t> input);
+[[nodiscard]]
+std::optional<Message> decode(std::span<const std::uint8_t> input);
 
 /**
  * Encode a configuration request after validating its network settings.
@@ -73,8 +75,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(const Configure& request,
-                                                std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8_t> output);
 
 /**
  * Encode an Accepted message into the caller's buffer.
@@ -83,8 +85,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(Accepted confirmation,
-                                                std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(Accepted confirmation, std::span<std::uint8_t> output);
 
 /**
  * Encode a Progress message.
@@ -93,7 +95,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output);
 
 /**
  * Encode the final outcome of an attempt.
@@ -102,7 +105,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output);
 
 /**
  * Encode an Error message.
@@ -111,7 +115,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output);
 
 /**
  * Encode a GetResult message.
@@ -120,7 +125,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output);
 
 /**
  * Encode an Acknowledge message.
@@ -129,7 +135,8 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
-[[nodiscard]] std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output);
+[[nodiscard]]
+std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output);
 
 } // namespace hop::provisioning
 

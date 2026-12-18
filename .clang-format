@@ -1,6 +1,7 @@
 BasedOnStyle: LLVM
 UseTab: Never
 BreakBeforeBraces: Attach
+BreakAfterAttributes: Always
 IndentWidth: 4
 IndentCaseLabels: true
 ContinuationIndentWidth: 4

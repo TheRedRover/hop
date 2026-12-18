@@ -40,24 +40,28 @@ struct WifiCredentials {
 };
 
 /** Accept SSIDs of 1 to 32 bytes. */
-[[nodiscard]] constexpr bool is_valid_ssid(std::string_view ssid) noexcept {
+[[nodiscard]]
+constexpr bool is_valid_ssid(std::string_view ssid) noexcept {
     return !ssid.empty() && ssid.size() <= SSID_MAX_LENGTH;
 }
 
 /** Validate a WPA2-compatible passphrase. */
-[[nodiscard]] constexpr bool is_valid_wpa2_passphrase(std::string_view passphrase) noexcept {
+[[nodiscard]]
+constexpr bool is_valid_wpa2_passphrase(std::string_view passphrase) noexcept {
     return passphrase.size() >= WPA2_PASSPHRASE_MIN_LENGTH &&
            passphrase.size() <= WPA2_PASSPHRASE_MAX_LENGTH &&
            detail::is_printable_ascii(passphrase);
 }
 
 /** Apply HOP's printable ASCII policy for WPA3-only networks. */
-[[nodiscard]] constexpr bool is_valid_wpa3_passphrase(std::string_view passphrase) noexcept {
+[[nodiscard]]
+constexpr bool is_valid_wpa3_passphrase(std::string_view passphrase) noexcept {
     return !passphrase.empty() && detail::is_printable_ascii(passphrase);
 }
 
 /** Select the passphrase rules for the requested security mode. */
-[[nodiscard]] inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
+[[nodiscard]]
+inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
     switch (auth.security) {
         case PersonalSecurity::Wpa2Wpa3:
             return is_valid_wpa2_passphrase(auth.passphrase);
@@ -68,7 +72,8 @@ struct WifiCredentials {
 }
 
 /** Validate the network name and authentication settings. */
-[[nodiscard]] inline bool is_valid_credentials(const WifiCredentials& credentials) noexcept {
+[[nodiscard]]
+inline bool is_valid_credentials(const WifiCredentials& credentials) noexcept {
     const auto* auth = std::get_if<PersonalAuth>(&credentials.auth);
     return is_valid_ssid(credentials.ssid) && auth && is_valid_personal_auth(*auth);
 }

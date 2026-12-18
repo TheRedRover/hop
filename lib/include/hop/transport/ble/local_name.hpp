@@ -11,7 +11,8 @@ namespace hop::transport::ble {
 inline constexpr std::string_view LOCAL_NAME_PREFIX = "HOP-";
 
 /** Build the BLE local name or return nullopt for an invalid device ID. */
-[[nodiscard]] inline std::optional<std::string> make_local_name(std::string_view id) {
+[[nodiscard]]
+inline std::optional<std::string> make_local_name(std::string_view id) {
     if (!device::is_valid_id(id)) {
         return std::nullopt;
     }
