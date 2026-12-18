@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
 
+add_subdirectory(lib)
 
 add_executable(hopd daemon/src/main.cpp)
 target_compile_features(hopd PRIVATE cxx_std_20)
@@ -17,4 +18,5 @@ if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
     add_subdirectory(daemon/tests)
+    add_subdirectory(lib/tests)
 endif()
