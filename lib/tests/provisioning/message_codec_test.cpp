@@ -4,7 +4,6 @@
 #include <vector>
 #include <hop/provisioning/message_codec.hpp>
 #include <hop_decode.h>
-#include <hop_encode.h>
 #include <gtest/gtest.h>
 #include <array>
 #include <cstdint>
@@ -28,9 +27,8 @@ TEST(MessageCodec, RoundTripsAccepted) {
     EXPECT_EQ(message.accepted_m.attempt_id_m, 42u);
 
     std::array<std::uint8_t, ACCEPTED_42.size()> output{};
-    std::size_t written = 0;
-    ASSERT_EQ(cbor_encode_message(output.data(), output.size(), &message, &written), ZCBOR_SUCCESS);
-    EXPECT_EQ(written, output.size());
+    const auto written = hop::provisioning::encode(hop::provisioning::Accepted{42}, output);
+    ASSERT_EQ(written, output.size());
     EXPECT_EQ(output, ACCEPTED_42);
 }
 
@@ -64,12 +62,10 @@ TEST(MessageCodec, RequiresExactlyOneMessage) {
 
 /** Fail when the buffer is one byte too small. */
 TEST(MessageCodec, RejectsShortBuffer) {
-    message_r message{};
-    message.message_choice = message_r::message_accepted_m_c;
-    message.accepted_m = accepted{42};
+    const hop::provisioning::Accepted confirmation{42};
     std::array<std::uint8_t, ACCEPTED_42.size() - 1> output{};
-    std::size_t written = 0;
-    EXPECT_NE(cbor_encode_message(output.data(), output.size(), &message, &written), ZCBOR_SUCCESS);
+    EXPECT_FALSE(hop::provisioning::encode(confirmation, output));
+    EXPECT_FALSE(hop::provisioning::encode(confirmation, {}));
 }
 
 namespace {
@@ -86,6 +82,20 @@ std::vector<std::uint8_t> packet(MessageType type, std::initializer_list<std::ui
         bytes.insert(bytes.end(), body);
     }
     return bytes;
+}
+
+/** Compare the encoded header and body against their expected CBOR bytes. */
+TEST(MessageCodec, EncodesResultQueriesAndStatusUpdates) {
+    std::array<std::uint8_t, 16> output{};
+    const auto check = [&](std::optional<std::size_t> written, std::vector<std::uint8_t> expected) {
+        ASSERT_EQ(written, expected.size());
+        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), output.begin()));
+    };
+
+    check(encode(GetResult{1}, output), packet(MessageType::GetResult));
+    check(encode(Acknowledge{1}, output), packet(MessageType::Acknowledge));
+    check(encode(Progress{1, 3}, output), packet(MessageType::Progress, {0xA1, 0, 3}));
+    check(encode(Error{1, 5}, output), packet(MessageType::Error, {0xA1, 0, 5}));
 }
 
 /** The generated decoder must agree with the C++ message codes. */
