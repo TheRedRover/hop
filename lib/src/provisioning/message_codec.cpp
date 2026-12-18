@@ -78,15 +78,8 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
     // zcbor generates message_r from the message rule in docs/protocol/messages.cddl.
     // cbor_decode_message sets message_choice to identify the active union member.
     switch (message.message_choice) {
-        case choice::CONFIGURE: {
-            auto request = copy_configure(message.configure_m);
-
-            if (!request.is_valid()) {
-                return std::nullopt;
-            }
-
-            return request;
-        }
+        case choice::CONFIGURE:
+            return copy_configure(message.configure_m);
 
         case choice::ACCEPTED:
             // accepted_m holds the decoded fields of the CDDL accepted message.

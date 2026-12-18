@@ -140,7 +140,7 @@ TEST(MessageCodec, EncodesConfigure) {
     check(PersonalSecurity::Wpa3Only, 2);
 }
 
-/** Apply the same passphrase policy before sending and after receiving. */
+/** Apply the passphrase policy before sending. */
 TEST(MessageCodec, RejectsInvalidConfigure) {
     const Configure request{
         1, {"HOP", hop::wifi::PersonalAuth{"bad\npass", hop::wifi::PersonalSecurity::Wpa3Only}}};
@@ -155,7 +155,9 @@ TEST(MessageCodec, OwnsCredentials) {
                                         2,    0x68, 't',  'e', 's', 't', 'p', 'a',  's', 's'});
     const auto decoded = decode(input);
     input.back() = '\n';
-    EXPECT_FALSE(decode(input));
+    const auto invalid = decode(input);
+    ASSERT_TRUE(invalid);
+    EXPECT_FALSE(std::get<Configure>(*invalid).is_valid());
     std::ranges::fill(input, 0);
 
     ASSERT_TRUE(decoded);
