@@ -4,6 +4,22 @@
 
 namespace hop::provisioning {
 
+using ZcborMessage = message_r;
+
+namespace choice {
+
+constexpr auto CONFIGURE = ZcborMessage::message_configure_m_c;
+constexpr auto ACCEPTED = ZcborMessage::message_accepted_m_c;
+constexpr auto PROGRESS = ZcborMessage::message_progress_m_c;
+constexpr auto RESULT = ZcborMessage::message_result_m_c;
+constexpr auto GET_RESULT = ZcborMessage::message_get_result_m_c;
+constexpr auto ACKNOWLEDGE = ZcborMessage::message_acknowledge_m_c;
+constexpr auto ERROR = ZcborMessage::message_error_m_c;
+constexpr auto SAE = personal_auth_r::personal_auth_sae_m_c;
+constexpr auto FAILED_RESULT = result_body_r::result_body_failed_result_m_c;
+
+} // namespace choice
+
 /**
  * Copy borrowed CBOR data before the transport releases its buffer.
  *
@@ -25,7 +41,7 @@ static std::string copy_string(zcbor_string value) {
  * @return The passphrase and its matching security mode.
  */
 static wifi::PersonalAuth copy_personal_auth(const personal_auth_r& auth) {
-    if (auth.personal_auth_choice == personal_auth_r::personal_auth_sae_m_c) {
+    if (auth.personal_auth_choice == choice::SAE) {
         return {copy_string(auth.sae_m.passphrase_m), wifi::PersonalSecurity::Wpa3Only};
     }
 
@@ -49,7 +65,7 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
         return std::nullopt;
     }
 
-    message_r message{};
+    ZcborMessage message{};
     std::size_t consumed = 0;
     const auto status = cbor_decode_message(input.data(), input.size(), &message, &consumed);
 
@@ -60,7 +76,7 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
     // zcbor generates message_r from the message rule in docs/protocol/messages.cddl.
     // cbor_decode_message sets message_choice to identify the active union member.
     switch (message.message_choice) {
-        case message_r::message_configure_m_c: {
+        case choice::CONFIGURE: {
             auto request = copy_configure(message.configure_m);
 
             if (!request.is_valid()) {
@@ -70,11 +86,11 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
             return request;
         }
 
-        case message_r::message_accepted_m_c:
+        case choice::ACCEPTED:
             // accepted_m holds the decoded fields of the CDDL accepted message.
             return Accepted{message.accepted_m.attempt_id_m};
 
-        case message_r::message_progress_m_c: {
+        case choice::PROGRESS: {
             const auto& progress = message.progress_m;
 
             return Progress{
@@ -83,25 +99,25 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
             };
         }
 
-        case message_r::message_result_m_c: {
+        case choice::RESULT: {
             const auto& result = message.result_m;
             const auto& body = result.result_body_m;
             Result outcome{result.attempt_id_m, std::nullopt};
 
-            if (body.result_body_choice == result_body_r::result_body_failed_result_m_c) {
+            if (body.result_body_choice == choice::FAILED_RESULT) {
                 outcome.error_code = body.failed_result_m.error_code_m;
             }
 
             return outcome;
         }
 
-        case message_r::message_get_result_m_c:
+        case choice::GET_RESULT:
             return GetResult{message.get_result_m.attempt_id_m};
 
-        case message_r::message_acknowledge_m_c:
+        case choice::ACKNOWLEDGE:
             return Acknowledge{message.acknowledge_m.attempt_id_m};
 
-        case message_r::message_error_m_c: {
+        case choice::ERROR: {
             const auto& error = message.error_m;
 
             return Error{
@@ -121,7 +137,7 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
  * @param output Destination buffer.
  * @return The encoded size or std::nullopt on failure.
  */
-static std::optional<std::size_t> write_message(const message_r& message,
+static std::optional<std::size_t> write_message(const ZcborMessage& message,
                                                 std::span<std::uint8_t> output) {
     if (output.empty()) {
         return std::nullopt;
@@ -136,36 +152,36 @@ static std::optional<std::size_t> write_message(const message_r& message,
 }
 
 std::optional<std::size_t> encode(Accepted confirmation, std::span<std::uint8_t> output) {
-    message_r message{};
-    message.message_choice = message_r::message_accepted_m_c;
+    ZcborMessage message{};
+    message.message_choice = choice::ACCEPTED;
     message.accepted_m = accepted{confirmation.attempt_id};
     return write_message(message, output);
 }
 
 std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output) {
-    message_r message{};
-    message.message_choice = message_r::message_get_result_m_c;
+    ZcborMessage message{};
+    message.message_choice = choice::GET_RESULT;
     message.get_result_m = get_result{query.attempt_id};
     return write_message(message, output);
 }
 
 std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output) {
-    message_r message{};
-    message.message_choice = message_r::message_acknowledge_m_c;
+    ZcborMessage message{};
+    message.message_choice = choice::ACKNOWLEDGE;
     message.acknowledge_m = acknowledge{ack.attempt_id};
     return write_message(message, output);
 }
 
 std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output) {
-    message_r message{};
-    message.message_choice = message_r::message_progress_m_c;
+    ZcborMessage message{};
+    message.message_choice = choice::PROGRESS;
     message.progress_m = progress{update.attempt_id, {update.stage}};
     return write_message(message, output);
 }
 
 std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output) {
-    message_r message{};
-    message.message_choice = message_r::message_error_m_c;
+    ZcborMessage message{};
+    message.message_choice = choice::ERROR;
     message.error_m = error{failure.attempt_id, {failure.code}};
     return write_message(message, output);
 }
