@@ -95,6 +95,9 @@ TEST(MessageCodec, EncodesResultQueriesAndStatusUpdates) {
     check(encode(GetResult{1}, output), packet(MessageType::GetResult));
     check(encode(Acknowledge{1}, output), packet(MessageType::Acknowledge));
     check(encode(Progress{1, 3}, output), packet(MessageType::Progress, {0xA1, 0, 3}));
+    check(encode(Result{1, std::nullopt}, output), packet(MessageType::Result, {0xA1, 0, 0xF5}));
+    check(encode(Result{1, 0}, output), packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 0}));
+    check(encode(Result{1, 7}, output), packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 7}));
     check(encode(Error{1, 5}, output), packet(MessageType::Error, {0xA1, 0, 5}));
 }
 

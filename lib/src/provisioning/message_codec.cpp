@@ -16,6 +16,7 @@ constexpr auto GET_RESULT = ZcborMessage::message_get_result_m_c;
 constexpr auto ACKNOWLEDGE = ZcborMessage::message_acknowledge_m_c;
 constexpr auto ERROR = ZcborMessage::message_error_m_c;
 constexpr auto SAE = personal_auth_r::personal_auth_sae_m_c;
+constexpr auto SUCCESS_RESULT = result_body_r::result_body_success_result_m_c;
 constexpr auto FAILED_RESULT = result_body_r::result_body_failed_result_m_c;
 
 } // namespace choice
@@ -176,6 +177,23 @@ std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> outpu
     ZcborMessage message{};
     message.message_choice = choice::PROGRESS;
     message.progress_m = progress{update.attempt_id, {update.stage}};
+    return write_message(message, output);
+}
+
+std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output) {
+    ZcborMessage message{};
+    message.message_choice = choice::RESULT;
+    message.result_m = result{};
+    message.result_m.attempt_id_m = outcome.attempt_id;
+    auto& body = message.result_m.result_body_m;
+
+    if (outcome.error_code.has_value()) {
+        body.result_body_choice = choice::FAILED_RESULT;
+        body.failed_result_m = failed_result{*outcome.error_code};
+    } else {
+        body.result_body_choice = choice::SUCCESS_RESULT;
+    }
+
     return write_message(message, output);
 }
 
