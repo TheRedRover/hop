@@ -21,14 +21,14 @@ enum class MessageType : std::uint8_t {
 [[nodiscard]] constexpr std::optional<MessageType> parse_message_type(std::uint8_t code) noexcept {
     const auto type = static_cast<MessageType>(code);
     switch (type) {
-    case MessageType::Configure:
-    case MessageType::Accepted:
-    case MessageType::Progress:
-    case MessageType::Result:
-    case MessageType::GetResult:
-    case MessageType::Acknowledge:
-    case MessageType::Error:
-        return type;
+        case MessageType::Configure:
+        case MessageType::Accepted:
+        case MessageType::Progress:
+        case MessageType::Result:
+        case MessageType::GetResult:
+        case MessageType::Acknowledge:
+        case MessageType::Error:
+            return type;
     }
     return std::nullopt;
 }

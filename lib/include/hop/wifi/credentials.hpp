@@ -8,7 +8,7 @@
 #include <utility>
 #include <variant>
 
-namespace hop {
+namespace hop::wifi {
 
 inline constexpr std::size_t SSID_MAX_LENGTH = 32;
 inline constexpr std::size_t WPA2_PASSPHRASE_MIN_LENGTH = 8;
@@ -59,20 +59,20 @@ struct WifiCredentials {
 /** Select the passphrase rules for the requested security mode. */
 [[nodiscard]] inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
     switch (auth.security) {
-    case PersonalSecurity::Wpa2Wpa3:
-        return is_valid_wpa2_passphrase(auth.passphrase);
-    case PersonalSecurity::Wpa3Only:
-        return is_valid_wpa3_passphrase(auth.passphrase);
+        case PersonalSecurity::Wpa2Wpa3:
+            return is_valid_wpa2_passphrase(auth.passphrase);
+        case PersonalSecurity::Wpa3Only:
+            return is_valid_wpa3_passphrase(auth.passphrase);
     }
     return false;
 }
 
 /** Validate the network name and authentication settings. */
-[[nodiscard]] inline bool is_valid_wifi_credentials(const WifiCredentials& credentials) noexcept {
+[[nodiscard]] inline bool is_valid_credentials(const WifiCredentials& credentials) noexcept {
     const auto* auth = std::get_if<PersonalAuth>(&credentials.auth);
     return is_valid_ssid(credentials.ssid) && auth && is_valid_personal_auth(*auth);
 }
 
-} // namespace hop
+} // namespace hop::wifi
 
 #endif // HOP_LIB_INCLUDE_HOP_WIFI_CREDENTIALS_HPP
