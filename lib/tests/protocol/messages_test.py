@@ -6,6 +6,7 @@ from pathlib import Path
 
 from cddl_verifier import validate
 
+# Consume the schema path supplied by CTest before unittest parses its arguments.
 SCHEMA = Path(sys.argv.pop(1)).read_text(encoding="utf-8")
 
 
@@ -15,14 +16,17 @@ class MessageSchema(unittest.TestCase):
         self.assertEqual(result.valid, expected, (hex_data, result.diagnostics))
 
     def test_examples(self):
+        # Validate the Configure example directly from the published schema.
         self.check_message(SCHEMA.split("; CBOR:")[1].splitlines()[0], True)
+
+        # Handwritten vectors keep this check independent of the generated encoder.
         for message in (
-            "a1 00 a3 0001 0102 0201",            # Accepted
+            "a1 00 a3 0001 0102 0201",  # Accepted
             "a2 00 a3 0001 0103 0201 01 a1 0018ff",  # Unknown progress stage
-            "a2 00 a3 0001 0104 0201 01 a1 00f5",    # Success
+            "a2 00 a3 0001 0104 0201 01 a1 00f5",  # Success
             "a2 00 a3 0001 0104 0201 01 a2 00f4 0101",  # Failure with reason
-            "a1 00 a3 0001 0105 0201",            # GetResult
-            "a1 00 a3 0001 0106 0201",            # Acknowledge
+            "a1 00 a3 0001 0105 0201",  # GetResult
+            "a1 00 a3 0001 0106 0201",  # Acknowledge
             "a2 00 a3 0001 0107 0201 01 a1 0001",  # Error
         ):
             with self.subTest(message=message):
