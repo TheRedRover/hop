@@ -86,6 +86,15 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
 [[nodiscard]] std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output);
 
 /**
+ * Encode the final outcome of an attempt.
+ *
+ * @param outcome Attempt ID and optional failure code.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output);
+
+/**
  * Encode an Error message.
  *
  * @param failure Protocol error for the attempt.
