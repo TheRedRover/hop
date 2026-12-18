@@ -44,6 +44,16 @@ map alternatives. CDDL checks WPA2-compatible passphrase length. Always call
 `hop::wifi::is_valid_credentials()` after decoding to enforce printable ASCII
 and reject empty WPA3 passphrases.
 
+## Planned completion and retry behaviour
+
+- If the Wi-Fi connection fails, the technician can correct the credentials and start a new attempt.
+- After a successful connection, `hopd` closes configuration writes and retains the result across
+  reboots. BLE stays available for authenticated result retrieval until acknowledgement.
+- If the laptop times out, it shows **Result unknown**. **Try again** reconnects and sends
+  `GetResult` with the original attempt ID. This retrieves the outcome without connecting again.
+- The laptop saves the successful `Result` and sends `Acknowledge`. When `hopd` receives it,
+  it closes the BLE setup service. Changing networks after setup is outside the demo scope.
+
 ## CBOR map ordering
 
 HOP v1 requires strictly increasing numeric keys in every map, including nested
