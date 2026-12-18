@@ -1,25 +1,29 @@
 #include "configure_handler.hpp"
 #include <gtest/gtest.h>
 #include <optional>
+#include <variant>
 
 namespace {
 
-using hop::ConfigureHandler;
+using hop::daemon::ConfigureHandler;
+using hop::daemon::Rejection;
+using hop::provisioning::Accepted;
 using hop::provisioning::Configure;
 using hop::provisioning::GetResult;
 using hop::provisioning::Result;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 
-/** Confirm the same attempt when a request is accepted. */
+/** Confirm the ID of the accepted request. */
 TEST(ConfigureHandler, ConfirmsAcceptedAttempt) {
     ConfigureHandler handler;
     const Configure request{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    const auto reply = handler.handle_configure(request);
+    const auto outcome = handler.handle_configure(request);
+    const auto* accepted = std::get_if<Accepted>(&outcome);
 
-    ASSERT_TRUE(reply);
-    EXPECT_EQ(reply->attempt_id, 42u);
+    ASSERT_NE(accepted, nullptr);
+    EXPECT_EQ(accepted->attempt_id, 42u);
 }
 
 /** Refuse a new submission while an attempt is active. */
@@ -28,8 +32,12 @@ TEST(ConfigureHandler, RejectsConcurrentRequest) {
     const Configure first{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
     const Configure second{43, {"other", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    ASSERT_TRUE(handler.handle_configure(first));
-    EXPECT_FALSE(handler.handle_configure(second));
+    const auto first_outcome = handler.handle_configure(first);
+    ASSERT_NE(std::get_if<Accepted>(&first_outcome), nullptr);
+
+    const auto outcome = handler.handle_configure(second);
+    ASSERT_TRUE(std::holds_alternative<Rejection>(outcome));
+    EXPECT_EQ(std::get<Rejection>(outcome), Rejection::AttemptActive);
 }
 
 /** Leave the attempt slot available after invalid input. */
@@ -37,12 +45,16 @@ TEST(ConfigureHandler, RejectsInvalidCredentials) {
     ConfigureHandler handler;
     const Configure request{42, {"HOP", PersonalAuth{"short", PersonalSecurity::Wpa2Wpa3}}};
 
-    EXPECT_FALSE(handler.handle_configure(request));
-    const Configure corrected{43, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
-    const auto reply = handler.handle_configure(corrected);
+    const auto invalid = handler.handle_configure(request);
+    ASSERT_TRUE(std::holds_alternative<Rejection>(invalid));
+    EXPECT_EQ(std::get<Rejection>(invalid), Rejection::InvalidCredentials);
 
-    ASSERT_TRUE(reply);
-    EXPECT_EQ(reply->attempt_id, 43u);
+    const Configure corrected{43, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
+    const auto corrected_outcome = handler.handle_configure(corrected);
+    const auto* accepted = std::get_if<Accepted>(&corrected_outcome);
+
+    ASSERT_NE(accepted, nullptr);
+    EXPECT_EQ(accepted->attempt_id, 43u);
 }
 
 /** Keep an active attempt when a completion carries another ID. */
@@ -51,7 +63,8 @@ TEST(ConfigureHandler, RejectsMismatchedCompletion) {
     const Configure request{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
     EXPECT_FALSE(handler.finish_attempt(Result{42, std::nullopt}));
-    ASSERT_TRUE(handler.handle_configure(request));
+    const auto request_outcome = handler.handle_configure(request);
+    ASSERT_NE(std::get_if<Accepted>(&request_outcome), nullptr);
     EXPECT_FALSE(handler.finish_attempt(Result{43, std::nullopt}));
     EXPECT_FALSE(handler.get_result(GetResult{42}));
     EXPECT_TRUE(handler.finish_attempt(Result{42, std::nullopt}));
@@ -63,10 +76,16 @@ TEST(ConfigureHandler, AllowsNewAttemptAfterFailure) {
     const Configure first{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
     const Configure second{43, {"HOP", PersonalAuth{"betterpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    ASSERT_TRUE(handler.handle_configure(first));
+    const auto first_outcome = handler.handle_configure(first);
+    ASSERT_NE(std::get_if<Accepted>(&first_outcome), nullptr);
     ASSERT_TRUE(handler.finish_attempt(Result{42, 0}));
-    EXPECT_FALSE(handler.handle_configure(first));
-    ASSERT_TRUE(handler.handle_configure(second));
+
+    const auto repeated = handler.handle_configure(first);
+    ASSERT_TRUE(std::holds_alternative<Rejection>(repeated));
+    EXPECT_EQ(std::get<Rejection>(repeated), Rejection::AttemptAlreadyCompleted);
+
+    const auto second_outcome = handler.handle_configure(second);
+    ASSERT_NE(std::get_if<Accepted>(&second_outcome), nullptr);
 
     const auto previous = handler.get_result(GetResult{42});
     ASSERT_TRUE(previous);
@@ -81,9 +100,13 @@ TEST(ConfigureHandler, ClosesConfigurationAfterSuccess) {
     const Configure first{42, {"HOP", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
     const Configure second{43, {"other", PersonalAuth{"testpass", PersonalSecurity::Wpa2Wpa3}}};
 
-    ASSERT_TRUE(handler.handle_configure(first));
+    const auto first_outcome = handler.handle_configure(first);
+    ASSERT_NE(std::get_if<Accepted>(&first_outcome), nullptr);
     ASSERT_TRUE(handler.finish_attempt(Result{42, std::nullopt}));
-    EXPECT_FALSE(handler.handle_configure(second));
+
+    const auto closed = handler.handle_configure(second);
+    ASSERT_TRUE(std::holds_alternative<Rejection>(closed));
+    EXPECT_EQ(std::get<Rejection>(closed), Rejection::ConfigurationClosed);
 
     const auto outcome = handler.get_result(GetResult{42});
     ASSERT_TRUE(outcome);

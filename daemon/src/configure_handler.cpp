@@ -1,30 +1,39 @@
 #include "configure_handler.hpp"
-#include <utility>
 
-namespace hop {
+namespace hop::daemon {
 
-std::optional<ConfigureHandler::Accepted> ConfigureHandler::handle_configure(Configure request) {
-    if (m_active_request || !request.is_valid()) {
-        return std::nullopt;
+ConfigureHandler::Outcome
+ConfigureHandler::handle_configure(const Configure& request) {
+    if (m_active_attempt) {
+        return Rejection::AttemptActive;
+    }
+
+    if (!request.is_valid()) {
+        return Rejection::InvalidCredentials;
     }
 
     const auto attempt_id = request.attempt_id;
-    if (m_latest_result &&
-        (!m_latest_result->error_code || m_latest_result->attempt_id == attempt_id)) {
-        return std::nullopt;
+    if (m_latest_result) {
+        if (!m_latest_result->error_code) {
+            return Rejection::ConfigurationClosed;
+        }
+
+        if (m_latest_result->attempt_id == attempt_id) {
+            return Rejection::AttemptAlreadyCompleted;
+        }
     }
 
-    m_active_request.emplace(std::move(request));
+    m_active_attempt = attempt_id;
     return Accepted{attempt_id};
 }
 
 bool ConfigureHandler::finish_attempt(Result outcome) noexcept {
-    if (!m_active_request || m_active_request->attempt_id != outcome.attempt_id) {
+    if (!m_active_attempt || *m_active_attempt != outcome.attempt_id) {
         return false;
     }
 
     m_latest_result = outcome;
-    m_active_request.reset();
+    m_active_attempt.reset();
     return true;
 }
 
@@ -37,4 +46,4 @@ ConfigureHandler::get_result(GetResult query) const noexcept {
     return m_latest_result;
 }
 
-} // namespace hop
+} // namespace hop::daemon

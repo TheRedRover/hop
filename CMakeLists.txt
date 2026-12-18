@@ -12,6 +12,7 @@ add_subdirectory(lib)
 add_library(hop_daemon STATIC
     daemon/src/configure_handler.cpp
     daemon/src/device_id_reader.cpp
+    daemon/src/daemon.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)
 target_link_libraries(hop_daemon PUBLIC hop)
