@@ -9,7 +9,8 @@
 namespace hop {
 
 /** Accept exactly one valid device ID with an optional trailing newline. */
-[[nodiscard]] inline std::optional<std::string> read_device_id(std::istream& input) {
+[[nodiscard]]
+inline std::optional<std::string> read_device_id(std::istream& input) {
     std::string id;
     if (!std::getline(input, id) || !device::is_valid_id(id)) {
         return std::nullopt;

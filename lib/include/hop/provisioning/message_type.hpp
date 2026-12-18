@@ -19,7 +19,8 @@ enum class MessageType : std::uint8_t {
 };
 
 /** Decode a wire code or return nullopt for an unknown message. */
-[[nodiscard]] constexpr std::optional<MessageType> parse_message_type(std::uint8_t code) noexcept {
+[[nodiscard]]
+constexpr std::optional<MessageType> parse_message_type(std::uint8_t code) noexcept {
     const auto type = static_cast<MessageType>(code);
     switch (type) {
         case MessageType::Configure:
@@ -35,7 +36,8 @@ enum class MessageType : std::uint8_t {
 }
 
 /** Return a diagnostic name for a message type. */
-[[nodiscard]] constexpr std::string_view to_string(MessageType type) noexcept {
+[[nodiscard]]
+constexpr std::string_view to_string(MessageType type) noexcept {
     switch (type) {
         case MessageType::Configure:
             return "Configure";
