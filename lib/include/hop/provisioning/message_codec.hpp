@@ -60,7 +60,7 @@ struct Error {
 using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, Acknowledge, Error>;
 
 /**
- * Decode exactly one validated provisioning message.
+ * Decode exactly one provisioning message that matches the wire schema.
  *
  * @param input CBOR bytes for a single provisioning message.
  * @return An owning message, or std::nullopt for invalid input or trailing bytes.
