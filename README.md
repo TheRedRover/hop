@@ -7,7 +7,7 @@ and Bluetooth Low Energy (BLE). The operator enters the network settings on
 the laptop. The device needs no keyboard, display or shell access. Neither
 endpoint needs internet access or a shared network to begin setup.
 
-**Status** -- The library encodes Accepted messages. End-to-end provisioning is still in development.
+**Status** -- The build generates a shared CBOR encoder and decoder. End-to-end provisioning is still in development.
 
 ## Planned components
 
@@ -31,12 +31,11 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Define message codes once in `docs/protocol/messages.cddl` as `TYPE-NAME = number`
-using unique decimal values from 1 to 255. The build generates `MessageType`,
-`parse_message_type()` and `to_string()` in `build/lib/generated/include/hop/provisioning/message_type.hpp`.
+Maintain the wire schema in `docs/protocol/messages.cddl` and the C++ types in
+`lib/include/hop/provisioning/` independently. Test each message against a CBOR
+example to detect disagreements in field layout, version or message code.
 
-CMake passes the same schema directly to `scripts/generate_protocol.py` and
-the host `zcbor` executable on `PATH`. Its `--copy-sources` option puts the
+CMake passes the schema to the host `zcbor` executable on `PATH`. Its `--copy-sources` option puts the
 matching C runtime alongside the codec in `build/lib/generated/`. Python runs on
 the build host only. To select a specific tool, use `-DZCBOR_EXECUTABLE=/path/to/zcbor`.
 
