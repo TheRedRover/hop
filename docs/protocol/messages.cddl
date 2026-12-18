@@ -1,0 +1,44 @@
+; HOP v1 provisioning messages, exchanged only after authentication.
+; Encode one CBOR map per encrypted message. Reject duplicate map keys,
+; unknown fields, unsupported versions and trailing data.
+message = configure / accepted / progress / result / get-result / acknowledge / error
+
+version = 1
+attempt-id = uint
+ssid = bstr .size (1..32)
+
+header<kind> = {
+    0: version,
+    1: kind,
+    2: attempt-id
+}
+
+; Key 0 is the header. Key 1 is present only for messages with a body.
+configure   = {0: header<1>, 1: configure-body}
+accepted    = {0: header<2>}
+progress    = {0: header<3>, 1: progress-body}
+result      = {0: header<4>, 1: result-body}
+get-result  = {0: header<5>}
+acknowledge = {0: header<6>}
+error       = {0: header<7>, 1: error-body}
+
+configure-body = {
+    0: ssid,
+    1: personal-auth
+}
+
+progress-body = {0: uint}                 ; Stage
+result-body   = {0: bool, ? 1: uint}      ; Success, optional reason
+error-body    = {0: uint}                 ; Error code
+
+personal-auth = {
+    1: 1,                   ; WPA2/WPA3 Personal
+    2: tstr .regexp "[ -~]{8,63}"
+} / {
+    1: 2,                   ; WPA3 only
+    2: tstr .regexp "[ -~]+"
+}
+
+; Synthetic Configure with attempt ID 42:
+; {0: {0: 1, 1: 1, 2: 42}, 1: {0: h'484F50', 1: {1: 1, 2: "testpass"}}}
+; CBOR: A2 00 A3 00 01 01 01 02 18 2A 01 A2 00 43 48 4F 50 01 A2 01 01 02 68 74 65 73 74 70 61 73 73
