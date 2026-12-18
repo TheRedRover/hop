@@ -1,5 +1,6 @@
 add_executable(hop_lib_tests
     device_id_test.cpp
+    wifi_credentials_test.cpp
 )
 target_link_libraries(hop_lib_tests PRIVATE hop GTest::gtest_main)
 
