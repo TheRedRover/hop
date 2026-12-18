@@ -122,6 +122,32 @@ TEST(MessageCodec, MatchesSchema) {
     EXPECT_EQ(std::get<Error>(*error_message).code, 5u);
 }
 
+/** Check the mode discriminator and preserve embedded zeros in the SSID. */
+TEST(MessageCodec, EncodesConfigure) {
+    using hop::wifi::PersonalAuth;
+    using hop::wifi::PersonalSecurity;
+    const auto check = [](PersonalSecurity mode, std::uint8_t mode_code) {
+        const Configure request{1, {std::string{"A\0B", 3}, PersonalAuth{"testpass", mode}}};
+        const auto expected = packet(MessageType::Configure,
+                                     {0xA2, 0,    0x43, 'A', 0,   'B', 1,   0xA2, 1,   mode_code,
+                                      2,    0x68, 't',  'e', 's', 't', 'p', 'a',  's', 's'});
+        std::vector<std::uint8_t> output(expected.size());
+        ASSERT_EQ(encode(request, output), expected.size());
+        EXPECT_EQ(output, expected);
+    };
+
+    check(PersonalSecurity::Wpa2Wpa3, 1);
+    check(PersonalSecurity::Wpa3Only, 2);
+}
+
+/** Apply the same passphrase policy before sending and after receiving. */
+TEST(MessageCodec, RejectsInvalidConfigure) {
+    const Configure request{
+        1, {"HOP", hop::wifi::PersonalAuth{"bad\npass", hop::wifi::PersonalSecurity::Wpa3Only}}};
+    std::array<std::uint8_t, 64> output{};
+    EXPECT_FALSE(encode(request, output));
+}
+
 /** Keep credentials valid when the transport reuses its buffer. */
 TEST(MessageCodec, OwnsCredentials) {
     auto input =

@@ -67,6 +67,16 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
 [[nodiscard]] std::optional<Message> decode(std::span<const std::uint8_t> input);
 
 /**
+ * Encode a configuration request after validating its network settings.
+ *
+ * @param request Attempt ID and credentials to encode.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(const Configure& request,
+                                                std::span<std::uint8_t> output);
+
+/**
  * Encode an Accepted message into the caller's buffer.
  *
  * @param confirmation Confirmation carrying the attempt ID.
