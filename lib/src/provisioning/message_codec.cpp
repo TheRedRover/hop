@@ -1,5 +1,6 @@
 #include <hop/provisioning/message_codec.hpp>
 #include <hop_decode.h>
+#include <hop_encode.h>
 
 namespace hop::provisioning {
 
@@ -111,6 +112,62 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
     }
 
     return std::nullopt;
+}
+
+/**
+ * Write the selected message using the generated CBOR encoder.
+ *
+ * @param message Populated zcbor message.
+ * @param output Destination buffer.
+ * @return The encoded size or std::nullopt on failure.
+ */
+static std::optional<std::size_t> write_message(const message_r& message,
+                                                std::span<std::uint8_t> output) {
+    if (output.empty()) {
+        return std::nullopt;
+    }
+
+    std::size_t written = 0;
+    if (cbor_encode_message(output.data(), output.size(), &message, &written) != ZCBOR_SUCCESS) {
+        return std::nullopt;
+    }
+
+    return written;
+}
+
+std::optional<std::size_t> encode(Accepted confirmation, std::span<std::uint8_t> output) {
+    message_r message{};
+    message.message_choice = message_r::message_accepted_m_c;
+    message.accepted_m = accepted{confirmation.attempt_id};
+    return write_message(message, output);
+}
+
+std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output) {
+    message_r message{};
+    message.message_choice = message_r::message_get_result_m_c;
+    message.get_result_m = get_result{query.attempt_id};
+    return write_message(message, output);
+}
+
+std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output) {
+    message_r message{};
+    message.message_choice = message_r::message_acknowledge_m_c;
+    message.acknowledge_m = acknowledge{ack.attempt_id};
+    return write_message(message, output);
+}
+
+std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output) {
+    message_r message{};
+    message.message_choice = message_r::message_progress_m_c;
+    message.progress_m = progress{update.attempt_id, {update.stage}};
+    return write_message(message, output);
+}
+
+std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output) {
+    message_r message{};
+    message.message_choice = message_r::message_error_m_c;
+    message.error_m = error{failure.attempt_id, {failure.code}};
+    return write_message(message, output);
 }
 
 } // namespace hop::provisioning

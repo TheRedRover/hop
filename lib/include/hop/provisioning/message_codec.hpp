@@ -3,6 +3,7 @@
 
 #include <hop/provisioning/attempt_id.hpp>
 #include <hop/wifi/credentials.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -64,6 +65,52 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  * @return An owning message, or std::nullopt for invalid input or trailing bytes.
  */
 [[nodiscard]] std::optional<Message> decode(std::span<const std::uint8_t> input);
+
+/**
+ * Encode an Accepted message into the caller's buffer.
+ *
+ * @param confirmation Confirmation carrying the attempt ID.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(Accepted confirmation,
+                                                std::span<std::uint8_t> output);
+
+/**
+ * Encode a Progress message.
+ *
+ * @param update Current stage of the attempt.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output);
+
+/**
+ * Encode an Error message.
+ *
+ * @param failure Protocol error for the attempt.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output);
+
+/**
+ * Encode a GetResult message.
+ *
+ * @param query Result query for an earlier attempt.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output);
+
+/**
+ * Encode an Acknowledge message.
+ *
+ * @param ack Confirmation of result delivery.
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]] std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output);
 
 } // namespace hop::provisioning
 
