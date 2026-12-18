@@ -1,4 +1,5 @@
 ; HOP v1 provisioning messages, exchanged only after authentication.
+; Wire rule: encode numeric keys in strictly increasing order in every map.
 ; Encode one CBOR map per encrypted message. Reject duplicate map keys,
 ; unknown fields, unsupported versions and trailing data.
 message = configure / accepted / progress / result / get-result / acknowledge / error
@@ -7,20 +8,22 @@ version = 1
 attempt-id = uint
 ssid = bstr .size (1..32)
 
-header<kind> = {
-    0: version,
-    1: kind,
-    2: attempt-id
-}
+TYPE-CONFIGURE   = 1
+TYPE-ACCEPTED    = 2
+TYPE-PROGRESS    = 3
+TYPE-RESULT      = 4
+TYPE-GET-RESULT  = 5
+TYPE-ACKNOWLEDGE = 6
+TYPE-ERROR       = 7
 
-; Key 0 is the header. Key 1 is present only for messages with a body.
-configure   = {0: header<1>, 1: configure-body}
-accepted    = {0: header<2>}
-progress    = {0: header<3>, 1: progress-body}
-result      = {0: header<4>, 1: result-body}
-get-result  = {0: header<5>}
-acknowledge = {0: header<6>}
-error       = {0: header<7>, 1: error-body}
+; Key 0 holds {version, message type, attempt ID}. Key 1 holds the optional body.
+configure   = {0: {0: version, 1: TYPE-CONFIGURE,   2: attempt-id}, 1: configure-body}
+accepted    = {0: {0: version, 1: TYPE-ACCEPTED,    2: attempt-id}}
+progress    = {0: {0: version, 1: TYPE-PROGRESS,    2: attempt-id}, 1: progress-body}
+result      = {0: {0: version, 1: TYPE-RESULT,      2: attempt-id}, 1: result-body}
+get-result  = {0: {0: version, 1: TYPE-GET-RESULT,  2: attempt-id}}
+acknowledge = {0: {0: version, 1: TYPE-ACKNOWLEDGE, 2: attempt-id}}
+error       = {0: {0: version, 1: TYPE-ERROR,       2: attempt-id}, 1: error-body}
 
 configure-body = {
     0: ssid,
@@ -32,16 +35,15 @@ progress-stage = uint
 progress-body = {0: progress-stage}
 
 error-code = uint
-result-body = {0: true} / {0: false, 1: error-code}
+result-body = success-result / failed-result
+success-result = {0: true}
+failed-result = {0: false, 1: error-code}
 error-body = {0: error-code}
 
-personal-auth = {
-    1: 1,                   ; WPA2/WPA3 Personal
-    2: tstr .regexp "[ -~]{8,63}"
-} / {
-    1: 2,                   ; WPA3 only
-    2: tstr .regexp "[ -~]+"
-}
+; C++ requires nonempty printable ASCII passphrases in both modes.
+personal-auth = compatible / sae
+compatible = {1: 1, 2: tstr .size (8..63)}  ; WPA2/WPA3 Personal
+sae = {1: 2, 2: tstr}                      ; WPA3 only
 
 ; Synthetic Configure with attempt ID 42:
 ; {0: {0: 1, 1: 1, 2: 42}, 1: {0: h'484F50', 1: {1: 1, 2: "testpass"}}}

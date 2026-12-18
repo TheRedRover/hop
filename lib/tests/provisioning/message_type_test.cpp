@@ -22,3 +22,9 @@ TEST(MessageType, RejectsUnknownCodes) {
     EXPECT_EQ(parse_message_type(0x08), std::nullopt);
     EXPECT_EQ(parse_message_type(0xFF), std::nullopt);
 }
+
+/** Use readable names in diagnostics, including for unknown codes. */
+TEST(MessageType, FormatsMessageNames) {
+    EXPECT_EQ(to_string(MessageType::GetResult), "GetResult");
+    EXPECT_EQ(to_string(static_cast<MessageType>(0)), "Unknown");
+}

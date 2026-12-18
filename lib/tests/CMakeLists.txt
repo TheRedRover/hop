@@ -6,12 +6,12 @@ add_executable(hop_lib_tests
     transport/ble/local_name_test.cpp
     provisioning/message_type_test.cpp
     provisioning/attempt_id_test.cpp
+    provisioning/accepted_test.cpp
 )
 target_link_libraries(hop_lib_tests PRIVATE hop GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME Protocol.MessageSchema
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/protocol/messages_test.py
             ${PROJECT_SOURCE_DIR}/docs/protocol/messages.cddl)
