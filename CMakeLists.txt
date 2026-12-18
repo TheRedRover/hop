@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.20)
+project(hop LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
+
+
+add_executable(hopd daemon/src/main.cpp)
+target_compile_features(hopd PRIVATE cxx_std_20)
+target_link_libraries(hopd PRIVATE PkgConfig::Systemd)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(GTest CONFIG REQUIRED)
+    include(GoogleTest)
+    add_subdirectory(daemon/tests)
+endif()
