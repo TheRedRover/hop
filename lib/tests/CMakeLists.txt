@@ -6,9 +6,9 @@ add_executable(hop_lib_tests
     transport/ble/local_name_test.cpp
     provisioning/message_type_test.cpp
     provisioning/attempt_id_test.cpp
-    provisioning/accepted_test.cpp
+    provisioning/message_codec_test.cpp
 )
-target_link_libraries(hop_lib_tests PRIVATE hop GTest::gtest_main)
+target_link_libraries(hop_lib_tests PRIVATE hop hop_cbor GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
 

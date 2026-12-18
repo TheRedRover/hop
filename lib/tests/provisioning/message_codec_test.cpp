@@ -1,0 +1,128 @@
+#include <hop/protocol/version.hpp>
+#include <hop/provisioning/message_type.hpp>
+#include <algorithm>
+#include <vector>
+#include <hop/provisioning/message_codec.hpp>
+#include <hop_decode.h>
+#include <hop_encode.h>
+#include <gtest/gtest.h>
+#include <array>
+#include <cstdint>
+
+namespace {
+
+constexpr std::array<std::uint8_t, 10> ACCEPTED_42{
+    0xA1, 0x00, 0xA3, 0x00, 0x01, 0x01, 0x02, 0x02, 0x18, 0x2A,
+};
+
+} // namespace
+
+/** Decode a reference message and verify its exact wire representation. */
+TEST(MessageCodec, RoundTripsAccepted) {
+    message_r message{};
+    std::size_t used = 0;
+    ASSERT_EQ(cbor_decode_message(ACCEPTED_42.data(), ACCEPTED_42.size(), &message, &used),
+              ZCBOR_SUCCESS);
+    ASSERT_EQ(used, ACCEPTED_42.size());
+    ASSERT_EQ(message.message_choice, message_r::message_accepted_m_c);
+    EXPECT_EQ(message.accepted_m.attempt_id_m, 42u);
+
+    std::array<std::uint8_t, ACCEPTED_42.size()> output{};
+    std::size_t written = 0;
+    ASSERT_EQ(cbor_encode_message(output.data(), output.size(), &message, &written), ZCBOR_SUCCESS);
+    EXPECT_EQ(written, output.size());
+    EXPECT_EQ(output, ACCEPTED_42);
+}
+
+/** Distinguish messages that share the same header layout. */
+TEST(MessageCodec, RecognizesGetResult) {
+    auto input = ACCEPTED_42;
+    input[6] = 0x05;
+    message_r message{};
+    std::size_t used = 0;
+    ASSERT_EQ(cbor_decode_message(input.data(), input.size(), &message, &used), ZCBOR_SUCCESS);
+    EXPECT_EQ(message.message_choice, message_r::message_get_result_m_c);
+}
+
+/** Reject every incomplete prefix, including empty input. */
+TEST(MessageCodec, RejectsTruncatedInput) {
+    for (std::size_t size = 0; size < ACCEPTED_42.size(); ++size) {
+        message_r message{};
+        std::size_t used = 0;
+        EXPECT_NE(cbor_decode_message(ACCEPTED_42.data(), size, &message, &used), ZCBOR_SUCCESS);
+    }
+}
+
+/** HOP accepts exactly one complete CBOR message per buffer. */
+TEST(MessageCodec, RequiresExactlyOneMessage) {
+    constexpr std::array<std::uint8_t, 11> input{
+        0xA1, 0x00, 0xA3, 0x00, 0x01, 0x01, 0x02, 0x02, 0x18, 0x2A, 0x00,
+    };
+    EXPECT_TRUE(hop::provisioning::decode(ACCEPTED_42).has_value());
+    EXPECT_FALSE(hop::provisioning::decode(input).has_value());
+}
+
+/** Fail when the buffer is one byte too small. */
+TEST(MessageCodec, RejectsShortBuffer) {
+    message_r message{};
+    message.message_choice = message_r::message_accepted_m_c;
+    message.accepted_m = accepted{42};
+    std::array<std::uint8_t, ACCEPTED_42.size() - 1> output{};
+    std::size_t written = 0;
+    EXPECT_NE(cbor_encode_message(output.data(), output.size(), &message, &written), ZCBOR_SUCCESS);
+}
+
+namespace {
+using namespace hop::provisioning;
+
+/** Build a v1 test vector from the independent C++ codes. */
+std::vector<std::uint8_t> packet(MessageType type, std::initializer_list<std::uint8_t> body = {}) {
+    std::vector<std::uint8_t> bytes{
+        0xA1, 0, 0xA3, 0, hop::protocol::PROTOCOL_VERSION, 1, static_cast<std::uint8_t>(type),
+        2,    1};
+    if (body.size()) {
+        bytes[0] = 0xA2;
+        bytes.push_back(1);
+        bytes.insert(bytes.end(), body);
+    }
+    return bytes;
+}
+
+/** The generated decoder must agree with the C++ message codes. */
+TEST(MessageCodec, MatchesSchema) {
+    auto accepted_message = decode(packet(MessageType::Accepted));
+    auto progress_message = decode(packet(MessageType::Progress, {0xA1, 0, 3}));
+    auto success = decode(packet(MessageType::Result, {0xA1, 0, 0xF5}));
+    auto failure = decode(packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 7}));
+    auto query = decode(packet(MessageType::GetResult));
+    auto ack = decode(packet(MessageType::Acknowledge));
+    auto error_message = decode(packet(MessageType::Error, {0xA1, 0, 5}));
+
+    ASSERT_TRUE(accepted_message && progress_message && success && failure && query && ack &&
+                error_message);
+    EXPECT_EQ(std::get<Accepted>(*accepted_message).attempt_id, 1u);
+    EXPECT_EQ(std::get<Progress>(*progress_message).stage, 3u);
+    EXPECT_FALSE(std::get<Result>(*success).error_code);
+    EXPECT_EQ(std::get<Result>(*failure).error_code, 7u);
+    EXPECT_EQ(std::get<GetResult>(*query).attempt_id, 1u);
+    EXPECT_EQ(std::get<Acknowledge>(*ack).attempt_id, 1u);
+    EXPECT_EQ(std::get<Error>(*error_message).code, 5u);
+}
+
+/** Keep credentials valid when the transport reuses its buffer. */
+TEST(MessageCodec, OwnsCredentials) {
+    auto input =
+        packet(MessageType::Configure, {0xA2, 0,    0x43, 'H', 'O', 'P', 1,   0xA2, 1,   1,
+                                        2,    0x68, 't',  'e', 's', 't', 'p', 'a',  's', 's'});
+    const auto decoded = decode(input);
+    input.back() = '\n';
+    EXPECT_FALSE(decode(input));
+    std::ranges::fill(input, 0);
+
+    ASSERT_TRUE(decoded);
+    const auto& credentials = std::get<Configure>(*decoded).credentials;
+    EXPECT_EQ(credentials.ssid, "HOP");
+    EXPECT_EQ(std::get<hop::wifi::PersonalAuth>(credentials.auth).passphrase, "testpass");
+}
+
+} // namespace
