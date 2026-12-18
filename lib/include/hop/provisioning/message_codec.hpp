@@ -1,8 +1,8 @@
 #ifndef HOP_LIB_INCLUDE_HOP_PROVISIONING_MESSAGE_CODEC_HPP
 #define HOP_LIB_INCLUDE_HOP_PROVISIONING_MESSAGE_CODEC_HPP
 
-#include <hop/provisioning/attempt_id.hpp>
-#include <hop/wifi/credentials.hpp>
+#include "hop/provisioning/attempt_id.hpp"
+#include "hop/wifi/credentials.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>

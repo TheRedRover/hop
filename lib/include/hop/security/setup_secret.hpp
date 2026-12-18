@@ -1,7 +1,7 @@
 #ifndef HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
 #define HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
 
-#include <hop/detail/validation.hpp>
+#include "hop/detail/validation.hpp"
 #include <cstddef>
 #include <string_view>
 

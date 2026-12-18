@@ -1,4 +1,4 @@
-#include <hop/protocol/version.hpp>
+#include "hop/protocol/version.hpp"
 #include <gtest/gtest.h>
 
 /** Accept the first HOP protocol version. */

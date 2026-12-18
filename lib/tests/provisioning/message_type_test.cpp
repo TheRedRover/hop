@@ -1,4 +1,4 @@
-#include <hop/provisioning/message_type.hpp>
+#include "hop/provisioning/message_type.hpp"
 #include <gtest/gtest.h>
 #include <optional>
 
