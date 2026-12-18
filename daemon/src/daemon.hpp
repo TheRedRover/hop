@@ -1,7 +1,7 @@
 #ifndef HOP_DAEMON_SRC_DAEMON_HPP
 #define HOP_DAEMON_SRC_DAEMON_HPP
 
-#include "configure_handler.hpp"
+#include "provisioning_state_machine.hpp"
 #include "wifi_activation.hpp"
 #include <memory>
 
@@ -39,7 +39,7 @@ class Daemon {
     void process_get_result(provisioning::GetResult query, ReplyQueue& replies) const;
 
   private:
-    ConfigureHandler m_handler;
+    ProvisioningStateMachine m_provisioning;
     // Destroy the adapter and cancel its callbacks before destroying attempt state.
     std::unique_ptr<WifiActivation> m_wifi;
 };

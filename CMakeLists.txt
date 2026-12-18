@@ -10,7 +10,7 @@ pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
 add_subdirectory(lib)
 
 add_library(hop_daemon STATIC
-    daemon/src/configure_handler.cpp
+    daemon/src/provisioning_state_machine.cpp
     daemon/src/device_id_reader.cpp
     daemon/src/daemon.cpp
 )

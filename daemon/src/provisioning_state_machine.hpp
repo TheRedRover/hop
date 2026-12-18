@@ -1,5 +1,5 @@
-#ifndef HOP_DAEMON_SRC_CONFIGURE_HANDLER_HPP
-#define HOP_DAEMON_SRC_CONFIGURE_HANDLER_HPP
+#ifndef HOP_DAEMON_SRC_PROVISIONING_STATE_MACHINE_HPP
+#define HOP_DAEMON_SRC_PROVISIONING_STATE_MACHINE_HPP
 
 #include "hop/provisioning/message_codec.hpp"
 #include <cstdint>
@@ -17,7 +17,7 @@ enum class Rejection : std::uint64_t {
 };
 
 /** Track one active configuration and its latest completed result. */
-class ConfigureHandler {
+class ProvisioningStateMachine {
     using Accepted = provisioning::Accepted;
     using Configure = provisioning::Configure;
     using GetResult = provisioning::GetResult;
@@ -61,4 +61,4 @@ class ConfigureHandler {
 
 } // namespace hop::daemon
 
-#endif // HOP_DAEMON_SRC_CONFIGURE_HANDLER_HPP
+#endif // HOP_DAEMON_SRC_PROVISIONING_STATE_MACHINE_HPP

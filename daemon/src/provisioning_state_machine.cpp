@@ -1,9 +1,9 @@
-#include "configure_handler.hpp"
+#include "provisioning_state_machine.hpp"
 
 namespace hop::daemon {
 
-ConfigureHandler::Outcome
-ConfigureHandler::handle_configure(const Configure& request) {
+ProvisioningStateMachine::Outcome
+ProvisioningStateMachine::handle_configure(const Configure& request) {
     if (m_active_attempt) {
         return Rejection::AttemptActive;
     }
@@ -27,7 +27,7 @@ ConfigureHandler::handle_configure(const Configure& request) {
     return Accepted{attempt_id};
 }
 
-bool ConfigureHandler::finish_attempt(Result outcome) noexcept {
+bool ProvisioningStateMachine::finish_attempt(Result outcome) noexcept {
     if (!m_active_attempt || *m_active_attempt != outcome.attempt_id) {
         return false;
     }
@@ -37,8 +37,8 @@ bool ConfigureHandler::finish_attempt(Result outcome) noexcept {
     return true;
 }
 
-std::optional<ConfigureHandler::Result>
-ConfigureHandler::get_result(GetResult query) const noexcept {
+std::optional<ProvisioningStateMachine::Result>
+ProvisioningStateMachine::get_result(GetResult query) const noexcept {
     if (!m_latest_result || m_latest_result->attempt_id != query.attempt_id) {
         return std::nullopt;
     }
