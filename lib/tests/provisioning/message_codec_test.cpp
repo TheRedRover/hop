@@ -1,12 +1,12 @@
-#include <hop/protocol/version.hpp>
-#include <hop/provisioning/message_type.hpp>
+#include "hop/provisioning/message_codec.hpp"
+#include "hop/protocol/version.hpp"
+#include "hop/provisioning/message_type.hpp"
+#include "hop_decode.h"
 #include <algorithm>
-#include <vector>
-#include <hop/provisioning/message_codec.hpp>
-#include <hop_decode.h>
-#include <gtest/gtest.h>
 #include <array>
 #include <cstdint>
+#include <gtest/gtest.h>
+#include <vector>
 
 namespace {
 

@@ -1,4 +1,4 @@
-#include <hop/security/setup_secret.hpp>
+#include "hop/security/setup_secret.hpp"
 #include <gtest/gtest.h>
 #include <string>
 

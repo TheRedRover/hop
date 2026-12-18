@@ -1,7 +1,7 @@
 #ifndef HOP_DAEMON_SRC_DEVICE_ID_READER_HPP
 #define HOP_DAEMON_SRC_DEVICE_ID_READER_HPP
 
-#include <hop/device/device_id.hpp>
+#include "hop/device/device_id.hpp"
 #include <istream>
 #include <optional>
 #include <string>

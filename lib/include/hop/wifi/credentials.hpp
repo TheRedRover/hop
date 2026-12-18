@@ -1,7 +1,7 @@
 #ifndef HOP_LIB_INCLUDE_HOP_WIFI_CREDENTIALS_HPP
 #define HOP_LIB_INCLUDE_HOP_WIFI_CREDENTIALS_HPP
 
-#include <hop/detail/validation.hpp>
+#include "hop/detail/validation.hpp"
 #include <cstddef>
 #include <string>
 #include <string_view>

@@ -6,5 +6,6 @@ IndentCaseLabels: true
 ContinuationIndentWidth: 4
 ColumnLimit: 100
 PointerAlignment: Left
-SortIncludes: Never
+SortIncludes: CaseSensitive
+IncludeIsMainRegex: '(_test)?$'
 AllowShortFunctionsOnASingleLine: Empty

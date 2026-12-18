@@ -1,9 +1,9 @@
-#include <systemd/sd-bus.h>
-#include <systemd/sd-journal.h>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <systemd/sd-bus.h>
+#include <systemd/sd-journal.h>
 
 /** Log to the journal under systemd and to stderr otherwise. */
 static void log_message(int priority, const std::string& message) {

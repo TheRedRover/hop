@@ -1,7 +1,7 @@
 #ifndef HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_LOCAL_NAME_HPP
 #define HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_LOCAL_NAME_HPP
 
-#include <hop/device/device_id.hpp>
+#include "hop/device/device_id.hpp"
 #include <optional>
 #include <string>
 #include <string_view>

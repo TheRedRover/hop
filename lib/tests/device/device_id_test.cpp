@@ -1,4 +1,4 @@
-#include <hop/device/device_id.hpp>
+#include "hop/device/device_id.hpp"
 #include <gtest/gtest.h>
 
 static_assert(hop::device::is_valid_id("A7F3B291"));
