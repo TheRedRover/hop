@@ -1,0 +1,44 @@
+#ifndef HOP_DAEMON_SRC_WIFI_ACTIVATION_HPP
+#define HOP_DAEMON_SRC_WIFI_ACTIVATION_HPP
+
+#include "hop/provisioning/result_code.hpp"
+#include "hop/wifi/credentials.hpp"
+#include "wifi/activation_id.hpp"
+#include <functional>
+#include <optional>
+
+namespace hop {
+
+/**
+ * Connect to a Wi-Fi network and report the outcome asynchronously.
+ *
+ * Implementations invoke each completion once, on the daemon event loop, and never before
+ * start() or recover() returns. Destroying the adapter cancels pending completions.
+ */
+class WifiActivation {
+  public:
+    /** Receives std::nullopt on success or the failure reason. */
+    using Completion = std::function<void(std::optional<provisioning::ResultCode> failure)>;
+
+    virtual ~WifiActivation() = default;
+
+    /**
+     * Create a profile with the activation's profile UUID and connect to the network.
+     *
+     * @param credentials Settings the adapter owns and erases when it no longer needs them.
+     */
+    virtual void start(ActivationId activation, wifi::WifiCredentials credentials,
+                       Completion completion) = 0;
+
+    /**
+     * Report the outcome of a connection that a daemon restart interrupted.
+     *
+     * A missing profile means the connection never started or did not survive a reboot, and
+     * the outcome is Interrupted.
+     */
+    virtual void recover(ActivationId activation, Completion completion) = 0;
+};
+
+} // namespace hop
+
+#endif // HOP_DAEMON_SRC_WIFI_ACTIVATION_HPP
