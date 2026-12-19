@@ -3,6 +3,7 @@
 /cmake-build-*/
 /out/
 /CMakeUserPresets.json
+/compile_commands.json
 /.cache/
 /.local/
 /.private/
