@@ -13,6 +13,7 @@ add_subdirectory(lib)
 
 add_library(hop_daemon STATIC
     daemon/src/device/device_id_reader.cpp
+    daemon/src/storage/file_store.cpp
     daemon/src/storage/state_codec.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)
