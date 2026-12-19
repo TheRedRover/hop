@@ -1,5 +1,5 @@
-#include <cstdlib>
 #include <gtest/gtest.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 /** Check the startup diagnostic when the system bus is unavailable. */
