@@ -25,6 +25,8 @@ struct PersonalAuth {
 
     std::string passphrase;
     PersonalSecurity security;
+
+    bool operator==(const PersonalAuth&) const = default;
 };
 
 /** Supported Wi-Fi authentication methods. */
@@ -34,6 +36,8 @@ using WifiAuth = std::variant<PersonalAuth>;
 struct WifiCredentials {
     std::string ssid;
     WifiAuth auth;
+
+    bool operator==(const WifiCredentials&) const = default;
 };
 
 /** Accept SSIDs of 1 to 32 bytes. */

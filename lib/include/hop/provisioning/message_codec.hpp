@@ -24,39 +24,53 @@ struct Configure {
     bool is_valid() const noexcept {
         return wifi::is_valid_credentials(credentials);
     }
+
+    bool operator==(const Configure&) const = default;
 };
 
 /** Confirm receipt of a configuration. */
 struct Accepted {
     AttemptId attempt_id;
+
+    bool operator==(const Accepted&) const = default;
 };
 
 /** Report a nonterminal stage. */
 struct Progress {
     AttemptId attempt_id;
     ProgressStage stage;
+
+    bool operator==(const Progress&) const = default;
 };
 
 /** An absent error code means success. */
 struct Result {
     AttemptId attempt_id;
     std::optional<ResultCode> error_code;
+
+    bool operator==(const Result&) const = default;
 };
 
 /** Retrieve the outcome after reconnecting. */
 struct GetResult {
     AttemptId attempt_id;
+
+    bool operator==(const GetResult&) const = default;
 };
 
 /** Confirm receipt of the final result. */
 struct Acknowledge {
     AttemptId attempt_id;
+
+    bool operator==(const Acknowledge&) const = default;
 };
 
 /** Report a protocol error. */
 struct Error {
     AttemptId attempt_id;
     ErrorCode code;
+
+    bool operator==(const Error&) const = default;
 };
 
 /** An owning message independent of the input buffer. */
