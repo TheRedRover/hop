@@ -19,7 +19,7 @@ endpoint needs internet access or a shared network to begin setup.
 
 ## Build and test the protocol
 
-Use CMake 3.20+, a C11/C++20 toolchain, pkg-config, libsystemd, GoogleTest,
+Use CMake 3.20+, a C11/C++20 toolchain, pkg-config, libsystemd, libuuid, GoogleTest,
 GoogleMock and Python 3.11+ with venv. From a fresh checkout, prepare the host tools once.
 
 ```sh

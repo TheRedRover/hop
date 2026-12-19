@@ -7,13 +7,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
 
+pkg_check_modules(Uuid REQUIRED IMPORTED_TARGET uuid)
+
 add_subdirectory(lib)
 
 add_library(hop_daemon STATIC
     daemon/src/device/device_id_reader.cpp
+    daemon/src/storage/state_codec.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)
-target_link_libraries(hop_daemon PUBLIC hop)
+target_link_libraries(hop_daemon PUBLIC hop PRIVATE PkgConfig::Uuid)
 
 add_executable(hopd daemon/src/main.cpp)
 target_compile_features(hopd PRIVATE cxx_std_20)
