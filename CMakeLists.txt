@@ -5,7 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
+# 252 is the first release with sd_event_set_signal_exit().
+pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd>=252)
 
 pkg_check_modules(Uuid REQUIRED IMPORTED_TARGET uuid)
 
@@ -19,7 +20,7 @@ add_library(hop_daemon STATIC
     daemon/src/storage/state_codec.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)
-target_link_libraries(hop_daemon PUBLIC hop PRIVATE PkgConfig::Uuid)
+target_link_libraries(hop_daemon PUBLIC hop PkgConfig::Systemd PRIVATE PkgConfig::Uuid)
 
 add_executable(hopd daemon/src/main.cpp)
 target_compile_features(hopd PRIVATE cxx_std_20)
