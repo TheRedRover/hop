@@ -135,9 +135,9 @@ The full table is in `daemon/src/provisioning/state_machine.hpp`.
   profile UUID. A missing profile means `Interrupted`.
 - If a save fails before Wi-Fi was touched, the device replies
   `StorageWriteFailed` and keeps its state. If it fails after Wi-Fi may have
-  changed, the daemon exits with a failure. Whether systemd starts it again is
-  a deployment choice. On the next start, recovery combines the saved state
-  with what NetworkManager reports.
+  changed, the daemon exits with a failure and systemd starts it again (D7).
+  On the next start, recovery combines the saved state with what
+  NetworkManager reports.
 - Replies go to the session of the latest request, so a Result reaches the
   configurator even after it reconnects.
 - If the directory sync after a rename fails, the save reports a failure
@@ -159,6 +159,35 @@ when `Configured` is not acknowledged within a recovery window.
   failure and keep the previous working profile.
 - Map device state reasons to result codes. Use `AssociationFailed` when the
   cause is ambiguous. Bound every wait with a timeout.
+- Recovery after a restart looks the saved profile UUID up in NetworkManager.
+  A missing profile means `Interrupted`. A profile that is still activating is
+  awaited within the same timeout.
+
+### D7. Daemon process and fatal errors
+
+`hopd` runs one sd-event loop from libsystemd on a single thread. D-Bus, BLE
+sockets and timers attach to it as event sources, so handlers never run in
+parallel and each event is handled completely before the next.
+
+- SIGTERM and SIGINT stop the loop with a success status through
+  `sd_event_set_signal_exit()`, which needs libsystemd 252 (Debian 12,
+  Raspberry Pi OS Bookworm).
+- `hopd` reports `READY=1` to systemd once the loop is set up.
+- The Wi-Fi adapter reports each outcome on the loop, never from inside
+  `start()` or `recover()`. If a request cannot be sent at all, `start()`
+  returns `false` and no completion follows.
+
+Errors that leave the daemon unable to work stop it with a failure status:
+
+- the outcome of a Wi-Fi connection cannot be saved;
+- a Wi-Fi request cannot be sent, for example because memory ran out;
+- the system bus disconnects. Without it `hopd` reaches neither
+  NetworkManager nor BlueZ.
+
+The state is always saved before Wi-Fi is touched, so the next start resumes
+from it: in `starting`, recovery asks NetworkManager how the attempt ended. The
+systemd unit restarts `hopd` with `Restart=on-failure`. Its start limit stops
+a daemon that keeps failing.
 
 ## Protocol codes
 
@@ -183,14 +212,22 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
   - A.1 Shared codes (done).
   - A.2 State file format (done).
   - A.3 Provisioning machine and controller (done).
-  - A.4 Progress stages and the recovery window.
+  - A.4 Progress stages and the recovery window: close setup on its own when
+    `Configured` is not acknowledged in time.
   - A.5 Documentation.
 - B. End-to-end risk check:
   - B.1 sd-event main loop (done).
   - B.2 Advertising and an L2CAP echo test between the laptop and the Pi.
     Accept one connection at a time, so replies always reach the configurator
     that is connected.
-  - B.3 NetworkManager adapter.
+  - B.3 NetworkManager adapter, and the controller wired into `main`:
+    - `start()` creates and activates the profile. `recover()` looks it up
+      and also returns `false` when its request cannot be sent.
+    - Delete the profile of a failed or interrupted attempt.
+    - `main` runs the controller with a real `Service` that stops the loop
+      with the matching status. A failed `recover()` during startup exits with
+      a failure before `READY=1`.
+    - Log events and state transitions, never credentials.
   - B.4 Minimal CLI client.
 - C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,
   tampering and a new session after reconnecting. Add a secret type that wipes
@@ -199,7 +236,9 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
 - D. Configurator: queue, CSV import, per-row result and retry. The UI stack is
   still open.
 - E. Raspberry Pi deployment, systemd unit, evidence, README, architecture
-  writeup and the 200-device scenario.
+  writeup and the 200-device scenario. The unit uses `Type=notify`,
+  `Restart=on-failure` and a `StateDirectory` for the state file. At startup,
+  remove temporary state files left by a crash before the rename.
 
 ## Open questions
 
