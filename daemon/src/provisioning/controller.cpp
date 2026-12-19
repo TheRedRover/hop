@@ -125,8 +125,14 @@ void Controller::execute(const Actions& actions,
 
                            auto settings = std::move(*credentials);
                            credentials.reset();
-                           m_wifi->start(start.activation, std::move(settings),
-                                         completion_for(start.activation));
+
+                           // No completion will come for an unsent request. Starting is saved,
+                           // so recovery after the restart reports the attempt.
+                           if (!m_wifi->start(start.activation, std::move(settings),
+                                              completion_for(start.activation))) {
+                               m_setup_running = false;
+                               m_service.finish_with_failure();
+                           }
                        },
                        [&](const RecoverWifi& recover) {
                            m_wifi->recover(recover.activation, completion_for(recover.activation));

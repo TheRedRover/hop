@@ -60,17 +60,25 @@ class FakeStore final : public Store {
     Log& m_log;
 };
 
-/** Records each Wi-Fi connection and keeps its completion for the test to invoke. */
+/** Records each Wi-Fi connection and keeps its completion for the test to invoke. Can fail
+ * to send a selected start request. */
 class FakeWifi final : public Activation {
   public:
     explicit FakeWifi(Log& log) : m_log(log) {}
 
-    void start(ActivationId activation, WifiCredentials credentials,
+    bool start(ActivationId activation, WifiCredentials credentials,
                Completion completion) override {
+        if (fail_next_start) {
+            fail_next_start = false;
+            m_log.push_back("start wifi failed");
+            return false;
+        }
+
         m_log.push_back("start wifi");
         started.push_back(activation);
         received.push_back(std::move(credentials));
         completions.push_back(std::move(completion));
+        return true;
     }
 
     void recover(ActivationId activation, Completion completion) override {
@@ -83,6 +91,7 @@ class FakeWifi final : public Activation {
     std::vector<ActivationId> recovered;
     std::vector<WifiCredentials> received;
     std::vector<Completion> completions;
+    bool fail_next_start = false;
 
   private:
     Log& m_log;
@@ -223,6 +232,30 @@ TEST_F(ControllerTest, RejectsInvalidCredentialsWithoutWriting) {
 
     EXPECT_EQ(log, Log{"reply"});
     EXPECT_EQ(session->replies, std::vector<Message>{(Error{42, ErrorCode::InvalidCredentials})});
+}
+
+/** The request never reached NetworkManager: finish with a failure and keep Starting saved. */
+TEST_F(ControllerTest, FinishesWhenWifiCannotStart) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    wifi->fail_next_start = true;
+    controller->handle_configure(configure(42), session);
+
+    EXPECT_EQ(log, (Log{"save", "reply", "start wifi failed", "finish with failure"}));
+    EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
+}
+
+/** After the restart, recovery reports the attempt whose request was never sent. */
+TEST_F(ControllerTest, ReportsUnsentAttemptAfterRestart) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    wifi->fail_next_start = true;
+    controller->handle_configure(configure(42), session);
+
+    create(store->saved);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    EXPECT_EQ(wifi->recovered, (std::vector<ActivationId>{{42, PROFILE_A}}));
+
+    wifi->completions.at(0)(ResultCode::Interrupted);
+    EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Interrupted})});
 }
 
 TEST_F(ControllerTest, IgnoresRequestFromClosedConnection) {
