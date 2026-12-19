@@ -3,7 +3,7 @@ add_executable(hop_daemon_tests
     device/device_id_reader_test.cpp
     storage/file_store_test.cpp
     storage/state_codec_test.cpp
-    provisioning/machine_test.cpp
+    provisioning/state_machine_test.cpp
     provisioning/controller_test.cpp
 )
 target_compile_features(hop_daemon_tests PRIVATE cxx_std_20)

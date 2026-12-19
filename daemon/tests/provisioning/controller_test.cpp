@@ -7,10 +7,11 @@
 
 namespace {
 
-using namespace hop::daemon;
-using hop::ActivationId;
-using hop::ConnectionUuid;
-using hop::WifiActivation;
+using namespace hop::daemon::provisioning;
+using hop::daemon::storage::Store;
+using hop::daemon::wifi::Activation;
+using hop::daemon::wifi::ActivationId;
+using hop::daemon::wifi::ConnectionUuid;
 using hop::provisioning::Accepted;
 using hop::provisioning::Configure;
 using hop::provisioning::Error;
@@ -31,16 +32,16 @@ constexpr ConnectionUuid PROFILE_B{0xBB};
 using Log = std::vector<std::string>;
 
 /** In-memory store that can fail selected writes. */
-class FakeStore final : public ProvisioningStore {
+class FakeStore final : public Store {
   public:
-    explicit FakeStore(Log& log, std::optional<ProvisioningState> initial = IdleState{})
+    explicit FakeStore(Log& log, std::optional<State> initial = IdleState{})
         : saved(std::move(initial)), m_log(log) {}
 
-    std::optional<ProvisioningState> load() const noexcept override {
+    std::optional<State> load() const noexcept override {
         return saved;
     }
 
-    bool save(const ProvisioningState& state) noexcept override {
+    bool save(const State& state) noexcept override {
         if (fail_next_save) {
             fail_next_save = false;
             m_log.push_back("save failed");
@@ -51,7 +52,7 @@ class FakeStore final : public ProvisioningStore {
         return true;
     }
 
-    std::optional<ProvisioningState> saved;
+    std::optional<State> saved;
     bool fail_next_save = false;
 
   private:
@@ -59,7 +60,7 @@ class FakeStore final : public ProvisioningStore {
 };
 
 /** Records each Wi-Fi connection and keeps its completion for the test to invoke. */
-class FakeWifi final : public WifiActivation {
+class FakeWifi final : public Activation {
   public:
     explicit FakeWifi(Log& log) : m_log(log) {}
 
@@ -86,7 +87,7 @@ class FakeWifi final : public WifiActivation {
     Log& m_log;
 };
 
-class FakeService final : public ProvisioningService {
+class FakeService final : public Service {
   public:
     explicit FakeService(Log& log) : m_log(log) {}
 
@@ -102,7 +103,7 @@ class FakeService final : public ProvisioningService {
     Log& m_log;
 };
 
-class FakeSession final : public ProvisioningSession {
+class FakeSession final : public Session {
   public:
     explicit FakeSession(Log& log) : m_log(log) {}
 
@@ -122,14 +123,14 @@ Configure configure(hop::provisioning::AttemptId id, std::string passphrase = "t
 }
 
 /** Wires a controller to fakes. Profile UUIDs come from a fixed list. */
-class ProvisioningControllerTest : public testing::Test {
+class ControllerTest : public testing::Test {
   protected:
-    void create(std::optional<ProvisioningState> initial = IdleState{}) {
+    void create(std::optional<State> initial = IdleState{}) {
         store = std::make_unique<FakeStore>(log, std::move(initial));
         auto wifi_owner = std::make_unique<FakeWifi>(log);
         wifi = wifi_owner.get();
-        controller = std::make_unique<ProvisioningController>(
-            std::move(wifi_owner), *store, service, [this] { return uuids.at(next_uuid++); });
+        controller = std::make_unique<Controller>(std::move(wifi_owner), *store, service,
+                                                  [this] { return uuids.at(next_uuid++); });
     }
 
     void SetUp() override {
@@ -142,7 +143,7 @@ class ProvisioningControllerTest : public testing::Test {
     std::size_t next_uuid = 0;
     std::unique_ptr<FakeStore> store;
     FakeWifi* wifi = nullptr;
-    std::unique_ptr<ProvisioningController> controller;
+    std::unique_ptr<Controller> controller;
     std::shared_ptr<FakeSession> session = std::make_shared<FakeSession>(log);
 };
 
@@ -150,38 +151,38 @@ class ProvisioningControllerTest : public testing::Test {
 // Startup
 // -----------------------------------------------------------------------------
 
-TEST_F(ProvisioningControllerTest, ServesFromIdle) {
+TEST_F(ControllerTest, ServesFromIdle) {
     EXPECT_EQ(controller->start(), StartupResult::Serve);
     EXPECT_TRUE(log.empty());
 }
 
-TEST_F(ProvisioningControllerTest, ExitsWithoutBleWhenAlreadyCompleted) {
+TEST_F(ControllerTest, ExitsWithoutBleWhenAlreadyCompleted) {
     create(CompletedState{42});
     EXPECT_EQ(controller->start(), StartupResult::AlreadyCompleted);
     controller->handle_get_result({42}, session);
     EXPECT_TRUE(log.empty());
 }
 
-TEST_F(ProvisioningControllerTest, ReportsUnreadableStorage) {
+TEST_F(ControllerTest, ReportsUnreadableStorage) {
     create(std::nullopt);
     EXPECT_EQ(controller->start(), StartupResult::StorageError);
     controller->handle_configure(configure(42), session);
     EXPECT_TRUE(log.empty());
 }
 
-TEST_F(ProvisioningControllerTest, RecoversInterruptedWifi) {
+TEST_F(ControllerTest, RecoversInterruptedWifi) {
     create(StartingState{{42, PROFILE_A}});
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     EXPECT_EQ(wifi->recovered, (std::vector<ActivationId>{{42, PROFILE_A}}));
 
     controller->handle_get_result({42}, session);
     wifi->completions.at(0)(ResultCode::Interrupted);
-    EXPECT_EQ(store->saved, ProvisioningState{(FailedState{42, ResultCode::Interrupted})});
+    EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Interrupted})});
     EXPECT_EQ(session->replies, (std::vector<Message>{Progress{42, ProgressStage::Connecting},
                                                       Result{42, ResultCode::Interrupted}}));
 }
 
-TEST_F(ProvisioningControllerTest, IgnoresRequestsBeforeStart) {
+TEST_F(ControllerTest, IgnoresRequestsBeforeStart) {
     controller->handle_configure(configure(42), session);
     EXPECT_TRUE(log.empty());
 }
@@ -190,18 +191,18 @@ TEST_F(ProvisioningControllerTest, IgnoresRequestsBeforeStart) {
 // Configure
 // -----------------------------------------------------------------------------
 
-TEST_F(ProvisioningControllerTest, SavesBeforeReplyingAndStartingWifi) {
+TEST_F(ControllerTest, SavesBeforeReplyingAndStartingWifi) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(42), session);
 
     EXPECT_EQ(log, (Log{"save", "reply", "start wifi"}));
-    EXPECT_EQ(store->saved, (ProvisioningState{StartingState{{42, PROFILE_A}}}));
+    EXPECT_EQ(store->saved, (State{StartingState{{42, PROFILE_A}}}));
     EXPECT_EQ(session->replies, std::vector<Message>{Accepted{42}});
     EXPECT_EQ(wifi->started, (std::vector<ActivationId>{{42, PROFILE_A}}));
     EXPECT_EQ(wifi->received.at(0), configure(42).credentials);
 }
 
-TEST_F(ProvisioningControllerTest, RefusesAttemptThatCannotBeSaved) {
+TEST_F(ControllerTest, RefusesAttemptThatCannotBeSaved) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     store->fail_next_save = true;
     controller->handle_configure(configure(42), session);
@@ -215,7 +216,7 @@ TEST_F(ProvisioningControllerTest, RefusesAttemptThatCannotBeSaved) {
     EXPECT_EQ(wifi->started, (std::vector<ActivationId>{{42, PROFILE_B}}));
 }
 
-TEST_F(ProvisioningControllerTest, RejectsInvalidCredentialsWithoutWriting) {
+TEST_F(ControllerTest, RejectsInvalidCredentialsWithoutWriting) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(42, "short"), session);
 
@@ -223,9 +224,9 @@ TEST_F(ProvisioningControllerTest, RejectsInvalidCredentialsWithoutWriting) {
     EXPECT_EQ(session->replies, std::vector<Message>{(Error{42, ErrorCode::InvalidCredentials})});
 }
 
-TEST_F(ProvisioningControllerTest, IgnoresRequestFromClosedConnection) {
+TEST_F(ControllerTest, IgnoresRequestFromClosedConnection) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
-    std::weak_ptr<ProvisioningSession> closed = std::make_shared<FakeSession>(log);
+    std::weak_ptr<Session> closed = std::make_shared<FakeSession>(log);
     controller->handle_configure(configure(42), closed);
     EXPECT_TRUE(log.empty());
 }
@@ -234,19 +235,19 @@ TEST_F(ProvisioningControllerTest, IgnoresRequestFromClosedConnection) {
 // Wi-Fi outcome
 // -----------------------------------------------------------------------------
 
-TEST_F(ProvisioningControllerTest, SavesResultBeforeReporting) {
+TEST_F(ControllerTest, SavesResultBeforeReporting) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(42), session);
     log.clear();
 
     wifi->completions.at(0)(std::nullopt);
     EXPECT_EQ(log, (Log{"save", "reply"}));
-    EXPECT_EQ(store->saved, ProvisioningState{ConfiguredState{42}});
+    EXPECT_EQ(store->saved, State{ConfiguredState{42}});
     EXPECT_EQ(session->replies.back(), Message{(Result{42, std::nullopt})});
 }
 
 /** A result that finishes after a reconnect reaches the new session. */
-TEST_F(ProvisioningControllerTest, DeliversResultToCurrentSession) {
+TEST_F(ControllerTest, DeliversResultToCurrentSession) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(42), session);
     session.reset();
@@ -259,17 +260,17 @@ TEST_F(ProvisioningControllerTest, DeliversResultToCurrentSession) {
                                     Result{42, ResultCode::AuthenticationFailed}}));
 }
 
-TEST_F(ProvisioningControllerTest, SavesResultWithoutConnectedSession) {
+TEST_F(ControllerTest, SavesResultWithoutConnectedSession) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(42), session);
     session.reset();
 
     wifi->completions.at(0)(ResultCode::NetworkNotFound);
-    EXPECT_EQ(store->saved, ProvisioningState{(FailedState{42, ResultCode::NetworkNotFound})});
+    EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::NetworkNotFound})});
 }
 
 /** The Wi-Fi outcome cannot be saved: finish with a failure instead of replying. */
-TEST_F(ProvisioningControllerTest, FinishesWhenResultCannotBeSaved) {
+TEST_F(ControllerTest, FinishesWhenResultCannotBeSaved) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(42), session);
     log.clear();
@@ -282,7 +283,7 @@ TEST_F(ProvisioningControllerTest, FinishesWhenResultCannotBeSaved) {
     EXPECT_EQ(log.size(), 2u);
 }
 
-TEST_F(ProvisioningControllerTest, IgnoresCompletionOfEarlierAttempt) {
+TEST_F(ControllerTest, IgnoresCompletionOfEarlierAttempt) {
     ASSERT_EQ(controller->start(), StartupResult::Serve);
     controller->handle_configure(configure(41), session);
     wifi->completions.at(0)(ResultCode::AuthenticationFailed);
@@ -292,14 +293,14 @@ TEST_F(ProvisioningControllerTest, IgnoresCompletionOfEarlierAttempt) {
     // A duplicate callback from the first Wi-Fi connection must not finish the second one.
     wifi->completions.at(0)(std::nullopt);
     EXPECT_TRUE(log.empty());
-    EXPECT_EQ(store->saved, (ProvisioningState{StartingState{{42, PROFILE_B}}}));
+    EXPECT_EQ(store->saved, (State{StartingState{{42, PROFILE_B}}}));
 }
 
 // -----------------------------------------------------------------------------
 // Acknowledge
 // -----------------------------------------------------------------------------
 
-TEST_F(ProvisioningControllerTest, StopsOnlyAfterSavingAcknowledgement) {
+TEST_F(ControllerTest, StopsOnlyAfterSavingAcknowledgement) {
     create(ConfiguredState{42});
     ASSERT_EQ(controller->start(), StartupResult::Serve);
 
@@ -311,7 +312,7 @@ TEST_F(ProvisioningControllerTest, StopsOnlyAfterSavingAcknowledgement) {
     log.clear();
     controller->handle_acknowledge({42}, session);
     EXPECT_EQ(log, (Log{"save", "finish with success"}));
-    EXPECT_EQ(store->saved, ProvisioningState{CompletedState{42}});
+    EXPECT_EQ(store->saved, State{CompletedState{42}});
 
     // Setup is closed. Later requests are ignored until the process exits.
     controller->handle_get_result({42}, session);

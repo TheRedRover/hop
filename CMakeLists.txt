@@ -14,7 +14,7 @@ add_subdirectory(lib)
 add_library(hop_daemon STATIC
     daemon/src/device/device_id_reader.cpp
     daemon/src/provisioning/controller.cpp
-    daemon/src/provisioning/machine.cpp
+    daemon/src/provisioning/state_machine.cpp
     daemon/src/storage/file_store.cpp
     daemon/src/storage/state_codec.cpp
 )

@@ -6,13 +6,13 @@
 #include <string>
 #include <string_view>
 
-namespace hop::daemon {
+namespace hop::daemon::storage {
 
 /** Keep the provisioning state in one file inside an existing daemon-owned directory. */
-class FileProvisioningStore final : public ProvisioningStore {
+class FileStore final : public Store {
   public:
     /** Set the state file path. Its parent directory must already exist. */
-    explicit FileProvisioningStore(const std::filesystem::path& path);
+    explicit FileStore(const std::filesystem::path& path);
 
     /**
      * Read the state file.
@@ -21,7 +21,7 @@ class FileProvisioningStore final : public ProvisioningStore {
      *         the directory is inaccessible, the read fails or the contents are invalid.
      */
     [[nodiscard]]
-    std::optional<ProvisioningState> load() const noexcept override;
+    std::optional<provisioning::State> load() const noexcept override;
 
     /**
      * Write the state to a temporary file and atomically replace the state file.
@@ -30,7 +30,7 @@ class FileProvisioningStore final : public ProvisioningStore {
      *         If the directory sync fails, the new file is visible but the call returns false.
      */
     [[nodiscard]]
-    bool save(const ProvisioningState& state) noexcept override;
+    bool save(const provisioning::State& state) noexcept override;
 
   private:
     /** Publish the supplied bytes only after the temporary file has been synced and closed. */
@@ -42,6 +42,6 @@ class FileProvisioningStore final : public ProvisioningStore {
     std::string m_temporary_path;
 };
 
-} // namespace hop::daemon
+} // namespace hop::daemon::storage
 
 #endif // HOP_DAEMON_SRC_STORAGE_FILE_STORE_HPP

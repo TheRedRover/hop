@@ -1,5 +1,5 @@
-#ifndef HOP_DAEMON_SRC_PROVISIONING_MACHINE_HPP
-#define HOP_DAEMON_SRC_PROVISIONING_MACHINE_HPP
+#ifndef HOP_DAEMON_SRC_PROVISIONING_STATE_MACHINE_HPP
+#define HOP_DAEMON_SRC_PROVISIONING_STATE_MACHINE_HPP
 
 #include "hop/provisioning/message_codec.hpp"
 #include "provisioning/state.hpp"
@@ -8,7 +8,7 @@
 #include <variant>
 #include <vector>
 
-namespace hop::daemon {
+namespace hop::daemon::provisioning {
 
 // -----------------------------------------------------------------------------
 // Actions
@@ -19,21 +19,21 @@ namespace hop::daemon {
 
 /** Send a message to the configurator over the current session. Dropped if it has closed. */
 struct SendToConfigurator {
-    provisioning::Message message;
+    hop::provisioning::Message message;
 
     bool operator==(const SendToConfigurator&) const = default;
 };
 
 /** Hand the credentials of the current Configure request to the adapter and connect to Wi-Fi. */
 struct StartWifi {
-    ActivationId activation;
+    wifi::ActivationId activation;
 
     bool operator==(const StartWifi&) const = default;
 };
 
 /** Ask the adapter how a Wi-Fi connection interrupted by a daemon restart ended. */
 struct RecoverWifi {
-    ActivationId activation;
+    wifi::ActivationId activation;
 
     bool operator==(const RecoverWifi&) const = default;
 };
@@ -57,7 +57,7 @@ using Actions = std::vector<Action>;
 /** The machine's answer to an event that may change the state. */
 struct Transition {
     /** The state to save and enter. Empty means the state stays and nothing is saved. */
-    std::optional<ProvisioningState> next_state;
+    std::optional<State> next_state;
     /** Executed once next_state is saved, or at once if there is no next_state. */
     Actions actions;
     /** Executed instead of actions if next_state cannot be saved. */
@@ -73,7 +73,7 @@ struct Transition {
 /** A Configure request as the machine sees it: without credentials, only their validity. */
 struct ConfigureRequest {
     /** The configurator's attempt ID and a new profile UUID for this attempt. */
-    ActivationId activation;
+    wifi::ActivationId activation;
     bool credentials_valid;
 };
 
@@ -121,13 +121,13 @@ struct ConfigureRequest {
  * a Transition if the event can change the state, plain Actions if it never can. The
  * controller saves the new state and calls enter() before it executes the actions.
  */
-class ProvisioningMachine {
+class StateMachine {
   public:
     /** Restore the machine from the state loaded at boot. */
-    explicit ProvisioningMachine(ProvisioningState saved) noexcept;
+    explicit StateMachine(State saved) noexcept;
 
     [[nodiscard]]
-    const ProvisioningState& state() const noexcept;
+    const State& state() const noexcept;
 
     /** Run once after boot: if the daemon stopped in Starting, recover the Wi-Fi connection. */
     [[nodiscard]]
@@ -139,11 +139,11 @@ class ProvisioningMachine {
 
     /** Report the progress or result of an attempt. */
     [[nodiscard]]
-    Actions on_get_result(provisioning::AttemptId id) const;
+    Actions on_get_result(hop::provisioning::AttemptId id) const;
 
     /** Close setup once the configurator confirms a successful result. */
     [[nodiscard]]
-    Transition on_acknowledge(provisioning::AttemptId id) const;
+    Transition on_acknowledge(hop::provisioning::AttemptId id) const;
 
     /**
      * Record how a Wi-Fi connection ended. Ignores connections other than the current one.
@@ -151,16 +151,16 @@ class ProvisioningMachine {
      * @param failure std::nullopt on success.
      */
     [[nodiscard]]
-    Transition on_wifi_finished(const ActivationId& activation,
-                                std::optional<provisioning::ResultCode> failure) const;
+    Transition on_wifi_finished(const wifi::ActivationId& activation,
+                                std::optional<hop::provisioning::ResultCode> failure) const;
 
     /** Switch to a state the controller has just saved. */
-    void enter(ProvisioningState saved) noexcept;
+    void enter(State saved) noexcept;
 
   private:
-    ProvisioningState m_state;
+    State m_state;
 };
 
-} // namespace hop::daemon
+} // namespace hop::daemon::provisioning
 
-#endif // HOP_DAEMON_SRC_PROVISIONING_MACHINE_HPP
+#endif // HOP_DAEMON_SRC_PROVISIONING_STATE_MACHINE_HPP

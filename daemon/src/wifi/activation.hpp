@@ -7,7 +7,7 @@
 #include <functional>
 #include <optional>
 
-namespace hop {
+namespace hop::daemon::wifi {
 
 /**
  * Connect to a Wi-Fi network and report the outcome asynchronously.
@@ -15,19 +15,19 @@ namespace hop {
  * Implementations invoke each completion once, on the daemon event loop, and never before
  * start() or recover() returns. Destroying the adapter cancels pending completions.
  */
-class WifiActivation {
+class Activation {
   public:
     /** Receives std::nullopt on success or the failure reason. */
-    using Completion = std::function<void(std::optional<provisioning::ResultCode> failure)>;
+    using Completion = std::function<void(std::optional<hop::provisioning::ResultCode> failure)>;
 
-    virtual ~WifiActivation() = default;
+    virtual ~Activation() = default;
 
     /**
      * Create a profile with the activation's profile UUID and connect to the network.
      *
      * @param credentials Settings the adapter owns and erases when it no longer needs them.
      */
-    virtual void start(ActivationId activation, wifi::WifiCredentials credentials,
+    virtual void start(ActivationId activation, hop::wifi::WifiCredentials credentials,
                        Completion completion) = 0;
 
     /**
@@ -39,6 +39,6 @@ class WifiActivation {
     virtual void recover(ActivationId activation, Completion completion) = 0;
 };
 
-} // namespace hop
+} // namespace hop::daemon::wifi
 
 #endif // HOP_DAEMON_SRC_WIFI_ACTIVATION_HPP

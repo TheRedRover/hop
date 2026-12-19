@@ -3,11 +3,11 @@
 
 #include <array>
 
-namespace hop {
+namespace hop::daemon::wifi {
 
 /** NetworkManager profile UUID in its 16-byte binary representation. */
 using ConnectionUuid = std::array<unsigned char, 16>;
 
-} // namespace hop
+} // namespace hop::daemon::wifi
 
 #endif // HOP_DAEMON_SRC_WIFI_CONNECTION_UUID_HPP

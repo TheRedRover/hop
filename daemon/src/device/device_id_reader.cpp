@@ -4,17 +4,17 @@
 #include <istream>
 #include <string_view>
 
-namespace hop {
+namespace hop::daemon::device {
 
 std::optional<std::string> read_device_id(std::istream& input) {
     // Bound the read even if the input has no newline.
-    std::array<char, device::DEVICE_ID_LENGTH> buffer;
+    std::array<char, hop::device::DEVICE_ID_LENGTH> buffer;
     if (!input.read(buffer.data(), buffer.size())) {
         return std::nullopt;
     }
 
     const std::string_view id(buffer.data(), buffer.size());
-    if (!device::is_valid_id(id)) {
+    if (!hop::device::is_valid_id(id)) {
         return std::nullopt;
     }
 
@@ -29,4 +29,4 @@ std::optional<std::string> read_device_id(std::istream& input) {
     return std::string(id);
 }
 
-} // namespace hop
+} // namespace hop::daemon::device

@@ -5,9 +5,10 @@
 
 namespace {
 
-using namespace hop::daemon;
-using hop::ActivationId;
-using hop::ConnectionUuid;
+using namespace hop::daemon::provisioning;
+using namespace hop::daemon::storage;
+using hop::daemon::wifi::ActivationId;
+using hop::daemon::wifi::ConnectionUuid;
 using hop::provisioning::ResultCode;
 
 constexpr std::string_view UUID_TEXT = "550e8400-e29b-41d4-a716-446655440000";
@@ -15,16 +16,16 @@ constexpr ConnectionUuid UUID{0x55, 0x0e, 0x84, 0x00, 0xe2, 0x9b, 0x41, 0xd4,
                               0xa7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00};
 
 /** Encode a state into a string, or return an empty string on failure. */
-std::string encode(const ProvisioningState& state) {
+std::string encode(const State& state) {
     state_codec::RecordBuffer buffer;
     const auto size = state_codec::encode(buffer, state);
     return size ? std::string(buffer.data(), *size) : std::string{};
 }
 
 /** Each state has exactly one record, and the record decodes back to it. */
-TEST(ProvisioningStateCodec, RoundTripsEveryState) {
+TEST(StateCodec, RoundTripsEveryState) {
     const std::string starting = "HOP1 starting 42 " + std::string(UUID_TEXT) + "\n";
-    const std::pair<ProvisioningState, std::string> cases[] = {
+    const std::pair<State, std::string> cases[] = {
         {IdleState{}, "HOP1 idle\n"},
         {FailedState{42, ResultCode::AuthenticationFailed}, "HOP1 failed 42 2\n"},
         {StartingState{ActivationId{42, UUID}}, starting},
@@ -39,25 +40,24 @@ TEST(ProvisioningStateCodec, RoundTripsEveryState) {
 }
 
 /** The longest record still fits the buffer. */
-TEST(ProvisioningStateCodec, FitsLargestStartingRecord) {
+TEST(StateCodec, FitsLargestStartingRecord) {
     const auto record = encode(StartingState{ActivationId{18446744073709551615u, UUID}});
     EXPECT_EQ(record, "HOP1 starting 18446744073709551615 " + std::string(UUID_TEXT) + "\n");
 }
 
 /** Unknown result codes survive a restart unchanged. */
-TEST(ProvisioningStateCodec, PreservesUnknownResultCode) {
-    EXPECT_EQ(state_codec::decode("HOP1 failed 7 99\n"),
-              (ProvisioningState{FailedState{7, ResultCode{99}}}));
+TEST(StateCodec, PreservesUnknownResultCode) {
+    EXPECT_EQ(state_codec::decode("HOP1 failed 7 99\n"), (State{FailedState{7, ResultCode{99}}}));
 }
 
 /** A null UUID cannot identify a NetworkManager profile. */
-TEST(ProvisioningStateCodec, RejectsNullProfileUuid) {
+TEST(StateCodec, RejectsNullProfileUuid) {
     EXPECT_EQ(encode(StartingState{ActivationId{42, ConnectionUuid{}}}), "");
     EXPECT_FALSE(state_codec::decode("HOP1 starting 42 00000000-0000-0000-0000-000000000000\n"));
 }
 
 /** Reject records from the previous format and unknown phases. */
-TEST(ProvisioningStateCodec, RejectsOtherVersionsAndPhases) {
+TEST(StateCodec, RejectsOtherVersionsAndPhases) {
     for (const auto* record : {"HOP2 idle\n", "hop1 idle\n", "HOP1 accepted 42\n", "HOP1 unknown\n",
                                "HOP1 IDLE\n", "HOP1\n", "\n", ""}) {
         EXPECT_FALSE(state_codec::decode(record)) << record;
@@ -65,7 +65,7 @@ TEST(ProvisioningStateCodec, RejectsOtherVersionsAndPhases) {
 }
 
 /** Each phase has a fixed number of fields. */
-TEST(ProvisioningStateCodec, RejectsWrongFieldCount) {
+TEST(StateCodec, RejectsWrongFieldCount) {
     const std::string uuid(UUID_TEXT);
     for (const auto& record : std::vector<std::string>{
              "HOP1 idle 1\n", "HOP1 failed 42\n", "HOP1 failed 42 2 3\n", "HOP1 configured\n",
@@ -76,7 +76,7 @@ TEST(ProvisioningStateCodec, RejectsWrongFieldCount) {
 }
 
 /** Accept only canonical fields separated by single spaces and one final newline. */
-TEST(ProvisioningStateCodec, RejectsMalformedFields) {
+TEST(StateCodec, RejectsMalformedFields) {
     const std::string uuid(UUID_TEXT);
     for (const auto& record : std::vector<std::string>{
              "HOP1 idle", "HOP1 idle \n", " HOP1 idle\n", "HOP1  idle\n", "HOP1\tidle\n",

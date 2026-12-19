@@ -98,10 +98,10 @@ reads carry values up to 512 bytes, which fits every TLS flight.
 The daemon handles one event at a time on a single thread. The logic is split
 in two:
 
-- `ProvisioningMachine` decides. It is a Mealy machine: for the current state
+- `provisioning::StateMachine` decides. It is a Mealy machine: for the current state
   and one event it returns the next state and a list of actions. It does no
   I/O.
-- `ProvisioningController` executes. It saves the next state, enters it and
+- `provisioning::Controller` executes. It saves the next state, enters it and
   only then executes the actions: replies to the configurator, Wi-Fi, finishing setup.
   It makes no decisions of its own.
 
@@ -126,7 +126,7 @@ The current state is always the one last saved, so a restart resumes from it.
 
 Invalid credentials get `InvalidCredentials` in Idle and Failed. A GetResult
 or Acknowledge with another attempt ID gets `UnknownAttempt` or is ignored.
-The full table is in `daemon/src/provisioning/machine.hpp`.
+The full table is in `daemon/src/provisioning/state_machine.hpp`.
 
 - State file records: `idle`, `failed id code`, `starting id uuid`, `configured id` and
   `completed id`. They never contain credentials.

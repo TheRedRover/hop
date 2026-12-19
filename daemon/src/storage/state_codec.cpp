@@ -6,7 +6,7 @@
 #include <span>
 #include <uuid/uuid.h>
 
-namespace hop::daemon::state_codec {
+namespace hop::daemon::storage::state_codec {
 namespace {
 
 inline constexpr std::string_view FORMAT_VERSION = "HOP1";
@@ -49,7 +49,7 @@ class RecordWriter {
     }
 
     /** Append a lowercase UUID. A null UUID identifies no profile and invalidates the record. */
-    void add(const ConnectionUuid& uuid) noexcept {
+    void add(const wifi::ConnectionUuid& uuid) noexcept {
         if (uuid_is_null(uuid.data())) {
             m_valid = false;
             return;
@@ -114,8 +114,8 @@ std::optional<std::uint64_t> parse_number(std::string_view text) noexcept {
 }
 
 /** Parse a non-null UUID written exactly as the encoder writes it. */
-std::optional<ConnectionUuid> parse_uuid(std::string_view text) noexcept {
-    ConnectionUuid uuid{};
+std::optional<wifi::ConnectionUuid> parse_uuid(std::string_view text) noexcept {
+    wifi::ConnectionUuid uuid{};
     if (text.size() != UUID_TEXT_LENGTH ||
         uuid_parse_range(text.data(), text.data() + text.size(), uuid.data()) != 0 ||
         uuid_is_null(uuid.data())) {
@@ -133,26 +133,26 @@ std::optional<ConnectionUuid> parse_uuid(std::string_view text) noexcept {
 
 } // namespace
 
-std::optional<std::size_t> encode(RecordBuffer& buffer, const ProvisioningState& state) noexcept {
+std::optional<std::size_t> encode(RecordBuffer& buffer, const provisioning::State& state) noexcept {
     RecordWriter record(buffer);
     record.add(FORMAT_VERSION);
     std::visit(detail::Overloaded{
-                   [&](const IdleState&) { record.add(PHASE_IDLE); },
-                   [&](const FailedState& failed) {
+                   [&](const provisioning::IdleState&) { record.add(PHASE_IDLE); },
+                   [&](const provisioning::FailedState& failed) {
                        record.add(PHASE_FAILED);
                        record.add(failed.id);
                        record.add(static_cast<std::uint64_t>(failed.code));
                    },
-                   [&](const StartingState& starting) {
+                   [&](const provisioning::StartingState& starting) {
                        record.add(PHASE_STARTING);
                        record.add(starting.activation.attempt_id);
                        record.add(starting.activation.profile_uuid);
                    },
-                   [&](const ConfiguredState& configured) {
+                   [&](const provisioning::ConfiguredState& configured) {
                        record.add(PHASE_CONFIGURED);
                        record.add(configured.id);
                    },
-                   [&](const CompletedState& completed) {
+                   [&](const provisioning::CompletedState& completed) {
                        record.add(PHASE_COMPLETED);
                        record.add(completed.id);
                    },
@@ -161,7 +161,7 @@ std::optional<std::size_t> encode(RecordBuffer& buffer, const ProvisioningState&
     return record.finish();
 }
 
-std::optional<ProvisioningState> decode(std::string_view record) noexcept {
+std::optional<provisioning::State> decode(std::string_view record) noexcept {
     if (!record.ends_with('\n')) {
         return std::nullopt;
     }
@@ -175,7 +175,7 @@ std::optional<ProvisioningState> decode(std::string_view record) noexcept {
     const auto values = std::span(fields->values).subspan(2, fields->count - 2);
 
     if (phase == PHASE_IDLE && values.empty()) {
-        return IdleState{};
+        return provisioning::IdleState{};
     }
     if (values.empty()) {
         return std::nullopt;
@@ -186,26 +186,26 @@ std::optional<ProvisioningState> decode(std::string_view record) noexcept {
     }
 
     if (phase == PHASE_CONFIGURED && values.size() == 1) {
-        return ConfiguredState{*id};
+        return provisioning::ConfiguredState{*id};
     }
     if (phase == PHASE_COMPLETED && values.size() == 1) {
-        return CompletedState{*id};
+        return provisioning::CompletedState{*id};
     }
     if (phase == PHASE_FAILED && values.size() == 2) {
         const auto code = parse_number(values[1]);
         if (!code) {
             return std::nullopt;
         }
-        return FailedState{*id, provisioning::ResultCode{*code}};
+        return provisioning::FailedState{*id, hop::provisioning::ResultCode{*code}};
     }
     if (phase == PHASE_STARTING && values.size() == 2) {
         const auto uuid = parse_uuid(values[1]);
         if (!uuid) {
             return std::nullopt;
         }
-        return StartingState{{*id, *uuid}};
+        return provisioning::StartingState{{*id, *uuid}};
     }
     return std::nullopt;
 }
 
-} // namespace hop::daemon::state_codec
+} // namespace hop::daemon::storage::state_codec

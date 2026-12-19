@@ -3,21 +3,20 @@
 #include <utility>
 #include <uuid/uuid.h>
 
-namespace hop::daemon {
+namespace hop::daemon::provisioning {
 
-ConnectionUuid generate_profile_uuid() {
-    ConnectionUuid uuid{};
+wifi::ConnectionUuid generate_profile_uuid() {
+    wifi::ConnectionUuid uuid{};
     uuid_generate_random(uuid.data());
     return uuid;
 }
 
-ProvisioningController::ProvisioningController(std::unique_ptr<WifiActivation> wifi,
-                                               ProvisioningStore& store,
-                                               ProvisioningService& service, UuidGenerator new_uuid)
+Controller::Controller(std::unique_ptr<wifi::Activation> wifi, storage::Store& store,
+                       Service& service, UuidGenerator new_uuid)
     : m_store(store), m_service(service), m_new_uuid(std::move(new_uuid)), m_wifi(std::move(wifi)) {
 }
 
-StartupResult ProvisioningController::start() {
+StartupResult Controller::start() {
     const auto saved = m_store.load();
     if (!saved) {
         return StartupResult::StorageError;
@@ -30,13 +29,13 @@ StartupResult ProvisioningController::start() {
 
     m_serving = true;
     const Actions actions = m_machine->on_startup();
-    std::optional<wifi::WifiCredentials> no_credentials;
+    std::optional<hop::wifi::WifiCredentials> no_credentials;
     execute(actions, no_credentials);
     return StartupResult::Serve;
 }
 
-void ProvisioningController::handle_configure(provisioning::Configure request,
-                                              std::weak_ptr<ProvisioningSession> session) {
+void Controller::handle_configure(hop::provisioning::Configure request,
+                                  std::weak_ptr<Session> session) {
     if (!begin_request(session)) {
         return;
     }
@@ -45,18 +44,18 @@ void ProvisioningController::handle_configure(provisioning::Configure request,
     apply(transition, std::move(request.credentials));
 }
 
-void ProvisioningController::handle_get_result(provisioning::GetResult query,
-                                               std::weak_ptr<ProvisioningSession> session) {
+void Controller::handle_get_result(hop::provisioning::GetResult query,
+                                   std::weak_ptr<Session> session) {
     if (!begin_request(session)) {
         return;
     }
     const Actions actions = m_machine->on_get_result(query.attempt_id);
-    std::optional<wifi::WifiCredentials> no_credentials;
+    std::optional<hop::wifi::WifiCredentials> no_credentials;
     execute(actions, no_credentials);
 }
 
-void ProvisioningController::handle_acknowledge(provisioning::Acknowledge ack,
-                                                std::weak_ptr<ProvisioningSession> session) {
+void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
+                                    std::weak_ptr<Session> session) {
     if (!begin_request(session)) {
         return;
     }
@@ -64,7 +63,7 @@ void ProvisioningController::handle_acknowledge(provisioning::Acknowledge ack,
     apply(transition);
 }
 
-bool ProvisioningController::begin_request(const std::weak_ptr<ProvisioningSession>& session) {
+bool Controller::begin_request(const std::weak_ptr<Session>& session) {
     if (!m_serving || session.expired()) {
         return false;
     }
@@ -72,8 +71,8 @@ bool ProvisioningController::begin_request(const std::weak_ptr<ProvisioningSessi
     return true;
 }
 
-void ProvisioningController::handle_wifi_finished(const ActivationId& activation,
-                                                  std::optional<provisioning::ResultCode> failure) {
+void Controller::handle_wifi_finished(const wifi::ActivationId& activation,
+                                      std::optional<hop::provisioning::ResultCode> failure) {
     if (!m_serving) {
         return;
     }
@@ -81,8 +80,8 @@ void ProvisioningController::handle_wifi_finished(const ActivationId& activation
     apply(transition);
 }
 
-void ProvisioningController::apply(const Transition& transition,
-                                   std::optional<wifi::WifiCredentials> credentials) {
+void Controller::apply(const Transition& transition,
+                       std::optional<hop::wifi::WifiCredentials> credentials) {
     if (transition.next_state) {
         if (!m_store.save(*transition.next_state)) {
             execute(transition.if_save_fails, credentials);
@@ -94,8 +93,8 @@ void ProvisioningController::apply(const Transition& transition,
     // Unused credentials are destroyed here, when the request ends.
 }
 
-void ProvisioningController::execute(const Actions& actions,
-                                     std::optional<wifi::WifiCredentials>& credentials) {
+void Controller::execute(const Actions& actions,
+                         std::optional<hop::wifi::WifiCredentials>& credentials) {
     for (const auto& action : actions) {
         if (!m_serving) {
             return;
@@ -134,10 +133,10 @@ void ProvisioningController::execute(const Actions& actions,
     }
 }
 
-WifiActivation::Completion ProvisioningController::completion_for(const ActivationId& activation) {
-    return [this, activation](std::optional<provisioning::ResultCode> failure) {
+wifi::Activation::Completion Controller::completion_for(const wifi::ActivationId& activation) {
+    return [this, activation](std::optional<hop::provisioning::ResultCode> failure) {
         handle_wifi_finished(activation, failure);
     };
 }
 
-} // namespace hop::daemon
+} // namespace hop::daemon::provisioning

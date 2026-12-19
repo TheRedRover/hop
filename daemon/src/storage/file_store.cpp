@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace hop::daemon {
+namespace hop::daemon::storage {
 namespace {
 
 /** Own a file or directory descriptor until it is closed. */
@@ -51,11 +51,11 @@ static FileDescriptor open_directory(const std::filesystem::path& path) {
         open(path.empty() ? "." : path.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC)};
 }
 
-FileProvisioningStore::FileProvisioningStore(const std::filesystem::path& path)
+FileStore::FileStore(const std::filesystem::path& path)
     : m_directory(path.parent_path()), m_filename(path.filename()),
       m_temporary_path(path.native() + ".XXXXXX") {}
 
-std::optional<ProvisioningState> FileProvisioningStore::load() const noexcept {
+std::optional<provisioning::State> FileStore::load() const noexcept {
     const auto directory = open_directory(m_directory);
     if (directory.get() < 0) {
         return std::nullopt;
@@ -65,7 +65,7 @@ std::optional<ProvisioningState> FileProvisioningStore::load() const noexcept {
                                O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (file.get() < 0) {
         if (errno == ENOENT) {
-            return IdleState{};
+            return provisioning::IdleState{};
         }
         return std::nullopt;
     }
@@ -84,7 +84,7 @@ std::optional<ProvisioningState> FileProvisioningStore::load() const noexcept {
     return state_codec::decode(std::string_view(data.data(), count));
 }
 
-bool FileProvisioningStore::save(const ProvisioningState& state) noexcept {
+bool FileStore::save(const provisioning::State& state) noexcept {
     state_codec::RecordBuffer buffer;
     const auto size = state_codec::encode(buffer, state);
     if (!size) {
@@ -94,7 +94,7 @@ bool FileProvisioningStore::save(const ProvisioningState& state) noexcept {
     return replace_file(std::string_view(buffer.data(), *size));
 }
 
-bool FileProvisioningStore::replace_file(std::string_view record) noexcept {
+bool FileStore::replace_file(std::string_view record) noexcept {
     if (m_filename.empty() || m_temporary_path.size() < 6) {
         return false;
     }
@@ -130,4 +130,4 @@ bool FileProvisioningStore::replace_file(std::string_view record) noexcept {
     return fsync(directory.get()) == 0;
 }
 
-} // namespace hop::daemon
+} // namespace hop::daemon::storage

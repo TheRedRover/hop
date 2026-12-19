@@ -1,21 +1,21 @@
-#include "provisioning/machine.hpp"
+#include "provisioning/state_machine.hpp"
 #include "hop/detail/overloaded.hpp"
 #include "hop/provisioning/error_code.hpp"
 #include <utility>
 
-namespace hop::daemon {
+namespace hop::daemon::provisioning {
 namespace {
 
 using detail::Overloaded;
-using provisioning::Accepted;
-using provisioning::AttemptId;
-using provisioning::Error;
-using provisioning::ErrorCode;
-using provisioning::Message;
-using provisioning::Progress;
-using provisioning::ProgressStage;
-using provisioning::Result;
-using provisioning::ResultCode;
+using hop::provisioning::Accepted;
+using hop::provisioning::AttemptId;
+using hop::provisioning::Error;
+using hop::provisioning::ErrorCode;
+using hop::provisioning::Message;
+using hop::provisioning::Progress;
+using hop::provisioning::ProgressStage;
+using hop::provisioning::Result;
+using hop::provisioning::ResultCode;
 
 // -----------------------------------------------------------------------------
 // The four rules
@@ -29,7 +29,7 @@ using provisioning::ResultCode;
  *
  * Save fails: Wi-Fi is untouched, so the configurator gets StorageWriteFailed and may retry.
  */
-Transition start_attempt(const ActivationId& activation) {
+Transition start_attempt(const wifi::ActivationId& activation) {
     const auto id = activation.attempt_id;
     return {
         StartingState{activation},
@@ -46,7 +46,7 @@ Transition start_attempt(const ActivationId& activation) {
  * NetworkManager how the attempt ended.
  */
 Transition record_outcome(AttemptId id, std::optional<ResultCode> failure) {
-    ProvisioningState next = ConfiguredState{id};
+    State next = ConfiguredState{id};
     if (failure) {
         next = FailedState{id, *failure};
     }
@@ -76,7 +76,7 @@ Transition close_setup(AttemptId id) {
  * stays; the answer arrives later through on_wifi_finished(). Credentials are never stored,
  * so the connection cannot be started again.
  */
-Actions resume_wifi(const ActivationId& activation) {
+Actions resume_wifi(const wifi::ActivationId& activation) {
     return {RecoverWifi{activation}};
 }
 
@@ -105,14 +105,13 @@ Transition reject(AttemptId id, ErrorCode code) {
 // State
 // -----------------------------------------------------------------------------
 
-ProvisioningMachine::ProvisioningMachine(ProvisioningState saved) noexcept
-    : m_state(std::move(saved)) {}
+StateMachine::StateMachine(State saved) noexcept : m_state(std::move(saved)) {}
 
-const ProvisioningState& ProvisioningMachine::state() const noexcept {
+const State& StateMachine::state() const noexcept {
     return m_state;
 }
 
-void ProvisioningMachine::enter(ProvisioningState saved) noexcept {
+void StateMachine::enter(State saved) noexcept {
     m_state = std::move(saved);
 }
 
@@ -120,14 +119,14 @@ void ProvisioningMachine::enter(ProvisioningState saved) noexcept {
 // Event handlers: which rule applies?
 // -----------------------------------------------------------------------------
 
-Actions ProvisioningMachine::on_startup() const {
+Actions StateMachine::on_startup() const {
     if (const auto* starting = std::get_if<StartingState>(&m_state)) {
         return resume_wifi(starting->activation);
     }
     return {};
 }
 
-Transition ProvisioningMachine::on_configure(const ConfigureRequest& request) const {
+Transition StateMachine::on_configure(const ConfigureRequest& request) const {
     const auto id = request.activation.attempt_id;
     return std::visit(
         Overloaded{
@@ -155,7 +154,7 @@ Transition ProvisioningMachine::on_configure(const ConfigureRequest& request) co
         m_state);
 }
 
-Actions ProvisioningMachine::on_get_result(AttemptId id) const {
+Actions StateMachine::on_get_result(AttemptId id) const {
     const Message unknown = Error{id, ErrorCode::UnknownAttempt};
     return std::visit(
         Overloaded{
@@ -183,7 +182,7 @@ Actions ProvisioningMachine::on_get_result(AttemptId id) const {
         m_state);
 }
 
-Transition ProvisioningMachine::on_acknowledge(AttemptId id) const {
+Transition StateMachine::on_acknowledge(AttemptId id) const {
     // Only the acknowledgement of a saved success matters. Early or stray ones are ignored.
     const auto* configured = std::get_if<ConfiguredState>(&m_state);
     if (!configured || configured->id != id) {
@@ -192,8 +191,8 @@ Transition ProvisioningMachine::on_acknowledge(AttemptId id) const {
     return close_setup(id);
 }
 
-Transition ProvisioningMachine::on_wifi_finished(const ActivationId& activation,
-                                                 std::optional<ResultCode> failure) const {
+Transition StateMachine::on_wifi_finished(const wifi::ActivationId& activation,
+                                          std::optional<ResultCode> failure) const {
     // A late callback from an earlier Wi-Fi connection carries another attempt ID or profile UUID.
     const auto* starting = std::get_if<StartingState>(&m_state);
     if (!starting || starting->activation != activation) {
@@ -202,4 +201,4 @@ Transition ProvisioningMachine::on_wifi_finished(const ActivationId& activation,
     return record_outcome(activation.attempt_id, failure);
 }
 
-} // namespace hop::daemon
+} // namespace hop::daemon::provisioning

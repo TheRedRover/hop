@@ -4,12 +4,12 @@
 #include "provisioning/state.hpp"
 #include <optional>
 
-namespace hop::daemon {
+namespace hop::daemon::storage {
 
 /** Durable storage for the provisioning state. */
-class ProvisioningStore {
+class Store {
   public:
-    virtual ~ProvisioningStore() = default;
+    virtual ~Store() = default;
 
     /**
      * Read the last saved state.
@@ -17,7 +17,7 @@ class ProvisioningStore {
      * @return The state, IdleState if none was ever saved, or std::nullopt on error.
      */
     [[nodiscard]]
-    virtual std::optional<ProvisioningState> load() const noexcept = 0;
+    virtual std::optional<provisioning::State> load() const noexcept = 0;
 
     /**
      * Replace the saved state.
@@ -25,9 +25,9 @@ class ProvisioningStore {
      * @return True only when the write is durable.
      */
     [[nodiscard]]
-    virtual bool save(const ProvisioningState& state) noexcept = 0;
+    virtual bool save(const provisioning::State& state) noexcept = 0;
 };
 
-} // namespace hop::daemon
+} // namespace hop::daemon::storage
 
 #endif // HOP_DAEMON_SRC_STORAGE_STORE_HPP

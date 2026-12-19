@@ -1,12 +1,12 @@
-#include "provisioning/machine.hpp"
+#include "provisioning/state_machine.hpp"
 #include "hop/provisioning/error_code.hpp"
 #include <gtest/gtest.h>
 
 namespace {
 
-using namespace hop::daemon;
-using hop::ActivationId;
-using hop::ConnectionUuid;
+using namespace hop::daemon::provisioning;
+using hop::daemon::wifi::ActivationId;
+using hop::daemon::wifi::ConnectionUuid;
 using hop::provisioning::Accepted;
 using hop::provisioning::AttemptId;
 using hop::provisioning::Error;
@@ -56,24 +56,24 @@ const Transition IGNORED{};
 // Idle
 // -----------------------------------------------------------------------------
 
-TEST(ProvisioningMachineIdle, AcceptsValidConfigure) {
-    const ProvisioningMachine machine(IdleState{});
+TEST(StateMachineIdle, AcceptsValidConfigure) {
+    const StateMachine machine(IdleState{});
     EXPECT_EQ(machine.on_configure(valid_request(42)), accepted(ACTIVATION_42));
 }
 
-TEST(ProvisioningMachineIdle, RejectsInvalidCredentials) {
-    const ProvisioningMachine machine(IdleState{});
+TEST(StateMachineIdle, RejectsInvalidCredentials) {
+    const StateMachine machine(IdleState{});
     EXPECT_EQ(machine.on_configure(invalid_request(42)),
               rejected(42, ErrorCode::InvalidCredentials));
 }
 
-TEST(ProvisioningMachineIdle, KnowsNoAttempt) {
-    const ProvisioningMachine machine(IdleState{});
+TEST(StateMachineIdle, KnowsNoAttempt) {
+    const StateMachine machine(IdleState{});
     EXPECT_EQ(machine.on_get_result(42), replies(Error{42, ErrorCode::UnknownAttempt}));
 }
 
-TEST(ProvisioningMachineIdle, IgnoresAcknowledgeAndWifiOutcome) {
-    const ProvisioningMachine machine(IdleState{});
+TEST(StateMachineIdle, IgnoresAcknowledgeAndWifiOutcome) {
+    const StateMachine machine(IdleState{});
     EXPECT_EQ(machine.on_acknowledge(42), IGNORED);
     EXPECT_EQ(machine.on_wifi_finished(ACTIVATION_42, std::nullopt), IGNORED);
     EXPECT_EQ(machine.on_startup(), Actions{});
@@ -83,27 +83,27 @@ TEST(ProvisioningMachineIdle, IgnoresAcknowledgeAndWifiOutcome) {
 // Failed
 // -----------------------------------------------------------------------------
 
-TEST(ProvisioningMachineFailed, AcceptsRetryWithFreshId) {
-    const ProvisioningMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
+TEST(StateMachineFailed, AcceptsRetryWithFreshId) {
+    const StateMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
     EXPECT_EQ(machine.on_configure(valid_request(42)), accepted(ACTIVATION_42));
 }
 
-TEST(ProvisioningMachineFailed, RejectsReusedIdAndInvalidCredentials) {
-    const ProvisioningMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
+TEST(StateMachineFailed, RejectsReusedIdAndInvalidCredentials) {
+    const StateMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
     EXPECT_EQ(machine.on_configure(valid_request(41)),
               rejected(41, ErrorCode::AttemptAlreadyCompleted));
     EXPECT_EQ(machine.on_configure(invalid_request(42)),
               rejected(42, ErrorCode::InvalidCredentials));
 }
 
-TEST(ProvisioningMachineFailed, ReportsOnlyTheLatestFailure) {
-    const ProvisioningMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
+TEST(StateMachineFailed, ReportsOnlyTheLatestFailure) {
+    const StateMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
     EXPECT_EQ(machine.on_get_result(41), replies(Result{41, ResultCode::AuthenticationFailed}));
     EXPECT_EQ(machine.on_get_result(40), replies(Error{40, ErrorCode::UnknownAttempt}));
 }
 
-TEST(ProvisioningMachineFailed, IgnoresAcknowledge) {
-    const ProvisioningMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
+TEST(StateMachineFailed, IgnoresAcknowledge) {
+    const StateMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
     EXPECT_EQ(machine.on_acknowledge(41), IGNORED);
 }
 
@@ -111,47 +111,47 @@ TEST(ProvisioningMachineFailed, IgnoresAcknowledge) {
 // Starting
 // -----------------------------------------------------------------------------
 
-TEST(ProvisioningMachineStarting, RecoversWifiAfterRestart) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, RecoversWifiAfterRestart) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     EXPECT_EQ(machine.on_startup(), (Actions{RecoverWifi{ACTIVATION_42}}));
 }
 
-TEST(ProvisioningMachineStarting, RejectsEveryConfigure) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, RejectsEveryConfigure) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     EXPECT_EQ(machine.on_configure(valid_request(42)), rejected(42, ErrorCode::AttemptActive));
     EXPECT_EQ(machine.on_configure(valid_request(43)), rejected(43, ErrorCode::AttemptActive));
     EXPECT_EQ(machine.on_configure(invalid_request(43)), rejected(43, ErrorCode::AttemptActive));
 }
 
-TEST(ProvisioningMachineStarting, ReportsProgressForActiveAttempt) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, ReportsProgressForActiveAttempt) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     EXPECT_EQ(machine.on_get_result(42), replies(Progress{42, ProgressStage::Connecting}));
     EXPECT_EQ(machine.on_get_result(41), replies(Error{41, ErrorCode::UnknownAttempt}));
 }
 
-TEST(ProvisioningMachineStarting, SavesSuccessBeforeReporting) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, SavesSuccessBeforeReporting) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     const Transition expected{
         ConfiguredState{42}, {SendToConfigurator{Result{42, std::nullopt}}}, {FinishWithFailure{}}};
     EXPECT_EQ(machine.on_wifi_finished(ACTIVATION_42, std::nullopt), expected);
 }
 
-TEST(ProvisioningMachineStarting, SavesFailureBeforeReporting) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, SavesFailureBeforeReporting) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     const Transition expected{FailedState{42, ResultCode::NetworkNotFound},
                               {SendToConfigurator{Result{42, ResultCode::NetworkNotFound}}},
                               {FinishWithFailure{}}};
     EXPECT_EQ(machine.on_wifi_finished(ACTIVATION_42, ResultCode::NetworkNotFound), expected);
 }
 
-TEST(ProvisioningMachineStarting, IgnoresOutcomeOfAnotherActivation) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, IgnoresOutcomeOfAnotherActivation) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     EXPECT_EQ(machine.on_wifi_finished({42, PROFILE_B}, std::nullopt), IGNORED);
     EXPECT_EQ(machine.on_wifi_finished({43, PROFILE_A}, std::nullopt), IGNORED);
 }
 
-TEST(ProvisioningMachineStarting, IgnoresAcknowledge) {
-    const ProvisioningMachine machine(StartingState{ACTIVATION_42});
+TEST(StateMachineStarting, IgnoresAcknowledge) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
     EXPECT_EQ(machine.on_acknowledge(42), IGNORED);
 }
 
@@ -159,20 +159,20 @@ TEST(ProvisioningMachineStarting, IgnoresAcknowledge) {
 // Configured
 // -----------------------------------------------------------------------------
 
-TEST(ProvisioningMachineConfigured, ClosesConfiguration) {
-    const ProvisioningMachine machine(ConfiguredState{42});
+TEST(StateMachineConfigured, ClosesConfiguration) {
+    const StateMachine machine(ConfiguredState{42});
     EXPECT_EQ(machine.on_configure(valid_request(43)),
               rejected(43, ErrorCode::ConfigurationClosed));
 }
 
-TEST(ProvisioningMachineConfigured, ReportsSuccessUntilAcknowledged) {
-    const ProvisioningMachine machine(ConfiguredState{42});
+TEST(StateMachineConfigured, ReportsSuccessUntilAcknowledged) {
+    const StateMachine machine(ConfiguredState{42});
     EXPECT_EQ(machine.on_get_result(42), replies(Result{42, std::nullopt}));
     EXPECT_EQ(machine.on_get_result(41), replies(Error{41, ErrorCode::UnknownAttempt}));
 }
 
-TEST(ProvisioningMachineConfigured, SavesCompletionBeforeStopping) {
-    const ProvisioningMachine machine(ConfiguredState{42});
+TEST(StateMachineConfigured, SavesCompletionBeforeStopping) {
+    const StateMachine machine(ConfiguredState{42});
     const Transition expected{CompletedState{42},
                               {FinishWithSuccess{}},
                               {SendToConfigurator{Error{42, ErrorCode::StorageWriteFailed}}}};
@@ -180,8 +180,8 @@ TEST(ProvisioningMachineConfigured, SavesCompletionBeforeStopping) {
     EXPECT_EQ(machine.on_acknowledge(41), IGNORED);
 }
 
-TEST(ProvisioningMachineConfigured, IgnoresWifiOutcome) {
-    const ProvisioningMachine machine(ConfiguredState{42});
+TEST(StateMachineConfigured, IgnoresWifiOutcome) {
+    const StateMachine machine(ConfiguredState{42});
     EXPECT_EQ(machine.on_wifi_finished(ACTIVATION_42, std::nullopt), IGNORED);
 }
 
@@ -189,8 +189,8 @@ TEST(ProvisioningMachineConfigured, IgnoresWifiOutcome) {
 // Completed
 // -----------------------------------------------------------------------------
 
-TEST(ProvisioningMachineCompleted, RejectsEverything) {
-    const ProvisioningMachine machine(CompletedState{42});
+TEST(StateMachineCompleted, RejectsEverything) {
+    const StateMachine machine(CompletedState{42});
     EXPECT_EQ(machine.on_configure(valid_request(43)),
               rejected(43, ErrorCode::ConfigurationClosed));
     EXPECT_EQ(machine.on_get_result(42), replies(Error{42, ErrorCode::ConfigurationClosed}));
@@ -202,13 +202,13 @@ TEST(ProvisioningMachineCompleted, RejectsEverything) {
 // -----------------------------------------------------------------------------
 
 /** Handlers never change the state. Only enter() does. */
-TEST(ProvisioningMachine, ChangesStateOnlyOnEnter) {
-    ProvisioningMachine machine(IdleState{});
+TEST(StateMachine, ChangesStateOnlyOnEnter) {
+    StateMachine machine(IdleState{});
     const auto transition = machine.on_configure(valid_request(42));
-    EXPECT_EQ(machine.state(), ProvisioningState{IdleState{}});
+    EXPECT_EQ(machine.state(), State{IdleState{}});
 
     machine.enter(*transition.next_state);
-    EXPECT_EQ(machine.state(), ProvisioningState{StartingState{ACTIVATION_42}});
+    EXPECT_EQ(machine.state(), State{StartingState{ACTIVATION_42}});
 }
 
 } // namespace
