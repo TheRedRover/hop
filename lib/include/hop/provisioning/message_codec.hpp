@@ -2,6 +2,8 @@
 #define HOP_LIB_INCLUDE_HOP_PROVISIONING_MESSAGE_CODEC_HPP
 
 #include "hop/provisioning/attempt_id.hpp"
+#include "hop/provisioning/error_code.hpp"
+#include "hop/provisioning/progress_stage.hpp"
 #include "hop/provisioning/result_code.hpp"
 #include "hop/wifi/credentials.hpp"
 #include <cstddef>
@@ -32,7 +34,7 @@ struct Accepted {
 /** Report a nonterminal stage. */
 struct Progress {
     AttemptId attempt_id;
-    std::uint64_t stage;
+    ProgressStage stage;
 };
 
 /** An absent error code means success. */
@@ -54,7 +56,7 @@ struct Acknowledge {
 /** Report a protocol error. */
 struct Error {
     AttemptId attempt_id;
-    std::uint64_t code;
+    ErrorCode code;
 };
 
 /** An owning message independent of the input buffer. */

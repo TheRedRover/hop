@@ -31,13 +31,19 @@ configure-body = {
 }
 
 ; Treat unknown stages as ongoing work. Only Result ends an attempt.
+; 1 connecting, 2 obtaining an address.
 progress-stage = uint
 progress-body = {0: progress-stage}
 
+; Result codes: 1 interrupted before the Wi-Fi connection finished,
+; 2 authentication failed, 3 network not found, 4 no usable address,
+; 5 timeout, 6 association failed. Show unknown codes as a generic failure.
+; Error codes: 1 invalid credentials, 2 attempt active,
+; 3 attempt already completed, 4 configuration closed,
+; 5 storage write failed, 6 unknown attempt.
 error-code = uint
 result-body = success-result / failed-result
 success-result = {0: true}
-; Result code 1 means provisioning was interrupted before Wi-Fi activation.
 failed-result = {0: false, 1: error-code}
 error-body = {0: error-code}
 

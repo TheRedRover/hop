@@ -90,7 +90,7 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
 
             return Progress{
                 progress.attempt_id_m,
-                progress.progress_body_m.progress_stage_m,
+                ProgressStage{progress.progress_body_m.progress_stage_m},
             };
         }
 
@@ -117,7 +117,7 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
 
             return Error{
                 error.attempt_id_m,
-                error.error_body_m.error_code_m,
+                ErrorCode{error.error_body_m.error_code_m},
             };
         }
     }
@@ -209,7 +209,7 @@ std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> outpu
 std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::PROGRESS;
-    message.progress_m = progress{update.attempt_id, {update.stage}};
+    message.progress_m = progress{update.attempt_id, {static_cast<std::uint64_t>(update.stage)}};
     return write_message(message, output);
 }
 
@@ -233,7 +233,7 @@ std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output
 std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::ERROR;
-    message.error_m = error{failure.attempt_id, {failure.code}};
+    message.error_m = error{failure.attempt_id, {static_cast<std::uint64_t>(failure.code)}};
     return write_message(message, output);
 }
 
