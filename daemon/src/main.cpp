@@ -75,6 +75,14 @@ int main() {
         return EXIT_FAILURE;
     }
 
+    // Without the bus hopd can reach neither NetworkManager nor BlueZ. Stop the loop with a
+    // failure status so that systemd starts hopd again.
+    error = sd_bus_set_exit_on_disconnect(bus.get(), true);
+    if (error < 0) {
+        log_failure("Cannot exit on D-Bus disconnect: ", error);
+        return EXIT_FAILURE;
+    }
+
     log_message(LOG_INFO, "Ready");
     sd_notify(0, "READY=1");
     const int status = sd_event_loop(event.get());

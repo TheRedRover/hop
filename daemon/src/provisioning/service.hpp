@@ -3,7 +3,7 @@
 
 namespace hop::daemon::provisioning {
 
-/** Control the BLE setup service and the daemon's exit status. */
+/** Finish setup and choose the daemon's exit status. */
 class Service {
   public:
     virtual ~Service() = default;

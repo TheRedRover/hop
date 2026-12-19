@@ -43,13 +43,13 @@ class FileDescriptor {
     int m_fd;
 };
 
-} // namespace
-
 /** Open the state file's parent directory. An empty path selects the current directory. */
-static FileDescriptor open_directory(const std::filesystem::path& path) {
+FileDescriptor open_directory(const std::filesystem::path& path) {
     return FileDescriptor{
         open(path.empty() ? "." : path.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC)};
 }
+
+} // namespace
 
 FileStore::FileStore(const std::filesystem::path& path)
     : m_directory(path.parent_path()), m_filename(path.filename()),

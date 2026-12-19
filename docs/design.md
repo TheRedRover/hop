@@ -140,6 +140,9 @@ The full table is in `daemon/src/provisioning/state_machine.hpp`.
   with what NetworkManager reports.
 - Replies go to the session of the latest request, so a Result reaches the
   configurator even after it reconnects.
+- If the directory sync after a rename fails, the save reports a failure
+  although the new file is already in place. Every rule tolerates this: after a
+  restart, recovery brings the saved state and NetworkManager back in line.
 
 **Planned (A.4):** report the real progress stage, and close setup on its own
 when `Configured` is not acknowledged within a recovery window.
@@ -183,12 +186,16 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
   - A.4 Progress stages and the recovery window.
   - A.5 Documentation.
 - B. End-to-end risk check:
-  - B.1 sd-event main loop.
+  - B.1 sd-event main loop (done).
   - B.2 Advertising and an L2CAP echo test between the laptop and the Pi.
+    Accept one connection at a time, so replies always reach the configurator
+    that is connected.
   - B.3 NetworkManager adapter.
   - B.4 Minimal CLI client.
 - C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,
-  tampering and a new session after reconnecting.
+  tampering and a new session after reconnecting. Add a secret type that wipes
+  itself with `OPENSSL_cleanse`, and use it for Wi-Fi passwords, decoded
+  message buffers and session keys.
 - D. Configurator: queue, CSV import, per-row result and retry. The UI stack is
   still open.
 - E. Raspberry Pi deployment, systemd unit, evidence, README, architecture
