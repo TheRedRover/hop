@@ -21,7 +21,7 @@ add_library(hop_daemon STATIC
     daemon/src/storage/state_codec.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)
-target_link_libraries(hop_daemon PUBLIC hop PkgConfig::Systemd PRIVATE PkgConfig::Uuid)
+target_link_libraries(hop_daemon PUBLIC hop hop_log PkgConfig::Systemd PRIVATE PkgConfig::Uuid)
 
 add_executable(hopd daemon/src/main.cpp)
 target_compile_features(hopd PRIVATE cxx_std_20)

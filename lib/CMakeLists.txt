@@ -7,3 +7,9 @@ add_library(hop STATIC
 target_include_directories(hop PUBLIC include)
 target_compile_features(hop PUBLIC cxx_std_20)
 target_link_libraries(hop PRIVATE hop_cbor)
+
+# Logging stays out of hop so that the protocol library needs no libsystemd.
+add_library(hop_log STATIC src/log/log.cpp)
+target_include_directories(hop_log PUBLIC include)
+target_compile_features(hop_log PUBLIC cxx_std_20)
+target_link_libraries(hop_log PRIVATE PkgConfig::Systemd)
