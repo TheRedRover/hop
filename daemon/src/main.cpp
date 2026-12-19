@@ -1,4 +1,5 @@
 #include "ble/advertisement.hpp"
+#include "ble/listener.hpp"
 #include "device/device_id_reader.hpp"
 #include "hop/log/log.hpp"
 #include "hop/transport/ble/local_name.hpp"
@@ -94,6 +95,13 @@ int main() {
     error = sd_bus_set_exit_on_disconnect(bus.get(), true);
     if (error < 0) {
         hop::log::failure("Cannot exit on D-Bus disconnect: ", error);
+        return EXIT_FAILURE;
+    }
+
+    // Listen before advertising, so a configurator never finds a device it cannot reach.
+    const auto listener = hop::daemon::ble::Listener::create(event.get(), error);
+    if (!listener) {
+        hop::log::failure("Cannot listen on the L2CAP channel: ", error);
         return EXIT_FAILURE;
     }
 

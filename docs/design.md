@@ -88,10 +88,28 @@ use the socket directly. One accepted connection is the single active writer.
 the channel MTU, or the rest of the packet is lost. The socket requests
 `BT_SECURITY_LOW` so the kernel never starts pairing.
 
-**Unverified:** LE CoC between the laptop and the Raspberry Pi 3B+, the PSM
-and the privileges needed to bind it. Fallback: one custom GATT service with a
-write characteristic and an indicate-and-read path. BlueZ long writes and long
-reads carry values up to 512 bytes, which fits every TLS flight.
+The PSM is fixed at `0x80`, the first dynamic LE PSM, and shared through
+`libhop`. Publishing a dynamic PSM would need a GATT service and a lookup
+before every connection, only to avoid a clash with other L2CAP listeners, and
+the device runs none. If `0x80` is taken, `hopd` exits with `EADDRINUSE`.
+Revisit this if the GATT fallback is ever built.
+
+The advertisement is a connectable `ADV_IND` with the General Discoverable flag
+and the local name `HOP-<device ID>` in the scan response. BlueZ sets the flag
+for this advertisement only, without making the adapter discoverable. It
+advertises every 1.28 s: BlueZ 5.72 ignores per-advertisement intervals unless
+it runs in experimental mode, so a shorter interval would have to come from
+`main.conf` on the device.
+
+**Verified (Ubuntu 24.04 laptop, kernel 6.8, BlueZ 5.72):** a normal user can
+bind and listen on PSM `0x80` and register the advertisement. btmon shows the
+packet above, and a Pixel running nRF Connect finds the device and connects
+without pairing.
+
+**Unverified:** LE CoC between two peers, and everything on the Raspberry Pi
+3B+. Fallback: one custom GATT service with a write characteristic and an
+indicate-and-read path. BlueZ long writes and long reads carry values up to
+512 bytes, which fits every TLS flight.
 
 ### D5. Device state model
 
