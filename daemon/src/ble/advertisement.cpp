@@ -19,6 +19,15 @@ int get_type(sd_bus*, const char*, const char*, const char*, sd_bus_message* rep
     return sd_bus_message_append(reply, "s", "peripheral");
 }
 
+/**
+ * Ask BlueZ for the General Discoverable flag on this advertisement only. Without it the
+ * packet is empty unless the whole adapter is discoverable, and many scanners skip it.
+ */
+int get_discoverable(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*,
+                     sd_bus_error*) {
+    return sd_bus_message_append(reply, "b", 1);
+}
+
 /** Read the interface names of one object and report whether it can advertise. */
 int can_advertise(sd_bus_message* reply, bool& found) {
     int result = sd_bus_message_enter_container(reply, 'a', "{sa{sv}}");
@@ -121,6 +130,7 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
         SD_BUS_VTABLE_START(0),
         SD_BUS_PROPERTY("Type", "s", get_type, 0, SD_BUS_VTABLE_PROPERTY_CONST),
         SD_BUS_PROPERTY("LocalName", "s", get_local_name, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+        SD_BUS_PROPERTY("Discoverable", "b", get_discoverable, 0, SD_BUS_VTABLE_PROPERTY_CONST),
         SD_BUS_METHOD("Release", "", "", on_release, 0),
         SD_BUS_VTABLE_END,
     };
