@@ -2,6 +2,7 @@
 #define HOP_LIB_INCLUDE_HOP_PROVISIONING_MESSAGE_CODEC_HPP
 
 #include "hop/provisioning/attempt_id.hpp"
+#include "hop/provisioning/result_code.hpp"
 #include "hop/wifi/credentials.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -37,7 +38,7 @@ struct Progress {
 /** An absent error code means success. */
 struct Result {
     AttemptId attempt_id;
-    std::optional<std::uint64_t> error_code;
+    std::optional<ResultCode> error_code;
 };
 
 /** Retrieve the outcome after reconnecting. */

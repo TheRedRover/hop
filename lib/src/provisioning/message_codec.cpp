@@ -100,7 +100,7 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
             Result outcome{result.attempt_id_m, std::nullopt};
 
             if (body.result_body_choice == choice::FAILED_RESULT) {
-                outcome.error_code = body.failed_result_m.error_code_m;
+                outcome.error_code = ResultCode{body.failed_result_m.error_code_m};
             }
 
             return outcome;
@@ -222,7 +222,7 @@ std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output
 
     if (outcome.error_code.has_value()) {
         body.result_body_choice = choice::FAILED_RESULT;
-        body.failed_result_m = failed_result{*outcome.error_code};
+        body.failed_result_m = failed_result{static_cast<std::uint64_t>(*outcome.error_code)};
     } else {
         body.result_body_choice = choice::SUCCESS_RESULT;
     }

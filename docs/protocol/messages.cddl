@@ -37,6 +37,7 @@ progress-body = {0: progress-stage}
 error-code = uint
 result-body = success-result / failed-result
 success-result = {0: true}
+; Result code 1 means provisioning was interrupted before Wi-Fi activation.
 failed-result = {0: false, 1: error-code}
 error-body = {0: error-code}
 
