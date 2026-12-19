@@ -1,20 +1,32 @@
 #include "device/device_id_reader.hpp"
 #include "hop/device/device_id.hpp"
+#include <array>
 #include <istream>
+#include <string_view>
 
 namespace hop {
 
 std::optional<std::string> read_device_id(std::istream& input) {
-    std::string id;
-    if (!std::getline(input, id) || !device::is_valid_id(id)) {
+    // Bound the read even if the input has no newline.
+    std::array<char, device::DEVICE_ID_LENGTH> buffer;
+    if (!input.read(buffer.data(), buffer.size())) {
         return std::nullopt;
     }
 
-    if (!input.eof() && (input.peek() != std::char_traits<char>::eof() || input.bad())) {
+    const std::string_view id(buffer.data(), buffer.size());
+    if (!device::is_valid_id(id)) {
         return std::nullopt;
     }
 
-    return id;
+    auto next = input.peek();
+    if (next == '\n') {
+        input.get();
+        next = input.peek();
+    }
+    if (next != std::char_traits<char>::eof() || input.bad()) {
+        return std::nullopt;
+    }
+    return std::string(id);
 }
 
 } // namespace hop

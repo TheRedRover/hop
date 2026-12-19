@@ -42,3 +42,10 @@ TEST(DeviceIdReader, RejectsExtraLines) {
     EXPECT_EQ(hop::read_device_id(second_id), std::nullopt);
     EXPECT_EQ(hop::read_device_id(blank_line), std::nullopt);
 }
+
+/** Stop at the ID boundary even when the line is much longer. */
+TEST(DeviceIdReader, RejectsOversizedInputWithoutReadingTheWholeLine) {
+    std::istringstream input("A7F3B291EXTRA");
+    EXPECT_FALSE(hop::read_device_id(input));
+    EXPECT_EQ(input.peek(), 'E');
+}
