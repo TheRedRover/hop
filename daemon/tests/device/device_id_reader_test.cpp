@@ -1,4 +1,4 @@
-#include "device_id_reader.hpp"
+#include "device/device_id_reader.hpp"
 #include <gtest/gtest.h>
 #include <optional>
 #include <sstream>

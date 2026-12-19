@@ -9,9 +9,15 @@ pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
 
 add_subdirectory(lib)
 
+add_library(hop_daemon STATIC
+    daemon/src/device/device_id_reader.cpp
+)
+target_include_directories(hop_daemon PUBLIC daemon/src)
+target_link_libraries(hop_daemon PUBLIC hop)
+
 add_executable(hopd daemon/src/main.cpp)
 target_compile_features(hopd PRIVATE cxx_std_20)
-target_link_libraries(hopd PRIVATE PkgConfig::Systemd)
+target_link_libraries(hopd PRIVATE hop_daemon PkgConfig::Systemd)
 
 include(CTest)
 if(BUILD_TESTING)
