@@ -207,7 +207,8 @@ TEST(StateMachine, ChangesStateOnlyOnEnter) {
     const auto transition = machine.on_configure(valid_request(42));
     EXPECT_EQ(machine.state(), State{IdleState{}});
 
-    machine.enter(*transition.next_state);
+    ASSERT_TRUE(transition.next_state);
+    machine.enter(transition.next_state.value_or(IdleState{}));
     EXPECT_EQ(machine.state(), State{StartingState{ACTIVATION_42}});
 }
 

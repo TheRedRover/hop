@@ -22,17 +22,17 @@ StartupResult Controller::start() {
         return StartupResult::StorageError;
     }
 
-    m_machine.emplace(*saved);
+    m_machine = StateMachine(*saved);
 
     if (std::holds_alternative<CompletedState>(*saved)) {
         return StartupResult::AlreadyCompleted;
     }
 
-    m_serving = true;
-    const Actions actions = m_machine->on_startup();
+    m_setup_running = true;
+    const Actions actions = m_machine.on_startup();
     std::optional<hop::wifi::WifiCredentials> no_credentials;
     execute(actions, no_credentials);
-    return StartupResult::Serve;
+    return StartupResult::RunSetup;
 }
 
 void Controller::handle_configure(hop::provisioning::Configure request,
@@ -42,7 +42,7 @@ void Controller::handle_configure(hop::provisioning::Configure request,
     }
 
     const ConfigureRequest event{{request.attempt_id, m_new_uuid()}, request.is_valid()};
-    const Transition transition = m_machine->on_configure(event);
+    const Transition transition = m_machine.on_configure(event);
     apply(transition, std::move(request.credentials));
 }
 
@@ -52,7 +52,7 @@ void Controller::handle_get_result(hop::provisioning::GetResult query,
         return;
     }
 
-    const Actions actions = m_machine->on_get_result(query.attempt_id);
+    const Actions actions = m_machine.on_get_result(query.attempt_id);
     std::optional<hop::wifi::WifiCredentials> no_credentials;
     execute(actions, no_credentials);
 }
@@ -63,12 +63,12 @@ void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
         return;
     }
 
-    const Transition transition = m_machine->on_acknowledge(ack.attempt_id);
+    const Transition transition = m_machine.on_acknowledge(ack.attempt_id);
     apply(transition);
 }
 
 bool Controller::begin_request(const std::weak_ptr<Session>& session) {
-    if (!m_serving || session.expired()) {
+    if (!m_setup_running || session.expired()) {
         return false;
     }
 
@@ -78,11 +78,11 @@ bool Controller::begin_request(const std::weak_ptr<Session>& session) {
 
 void Controller::handle_wifi_finished(const wifi::ActivationId& activation,
                                       std::optional<hop::provisioning::ResultCode> failure) {
-    if (!m_serving) {
+    if (!m_setup_running) {
         return;
     }
 
-    const Transition transition = m_machine->on_wifi_finished(activation, failure);
+    const Transition transition = m_machine.on_wifi_finished(activation, failure);
     apply(transition);
 }
 
@@ -94,7 +94,7 @@ void Controller::apply(const Transition& transition,
             return;
         }
 
-        m_machine->enter(*transition.next_state);
+        m_machine.enter(*transition.next_state);
     }
 
     execute(transition.actions, credentials);
@@ -105,7 +105,7 @@ void Controller::apply(const Transition& transition,
 void Controller::execute(const Actions& actions,
                          std::optional<hop::wifi::WifiCredentials>& credentials) {
     for (const auto& action : actions) {
-        if (!m_serving) {
+        if (!m_setup_running) {
             return;
         }
 
@@ -118,7 +118,7 @@ void Controller::execute(const Actions& actions,
                        [&](const StartWifi& start) {
                            // The machine requests StartWifi only for a Configure request.
                            if (!credentials) {
-                               m_serving = false;
+                               m_setup_running = false;
                                m_service.finish_with_failure();
                                return;
                            }
@@ -132,11 +132,11 @@ void Controller::execute(const Actions& actions,
                            m_wifi->recover(recover.activation, completion_for(recover.activation));
                        },
                        [&](const FinishWithSuccess&) {
-                           m_serving = false;
+                           m_setup_running = false;
                            m_service.finish_with_success();
                        },
                        [&](const FinishWithFailure&) {
-                           m_serving = false;
+                           m_setup_running = false;
                            m_service.finish_with_failure();
                        },
                    },

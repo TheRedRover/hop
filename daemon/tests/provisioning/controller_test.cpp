@@ -152,8 +152,8 @@ class ControllerTest : public testing::Test {
 // Startup
 // -----------------------------------------------------------------------------
 
-TEST_F(ControllerTest, ServesFromIdle) {
-    EXPECT_EQ(controller->start(), StartupResult::Serve);
+TEST_F(ControllerTest, RunsSetupFromIdle) {
+    EXPECT_EQ(controller->start(), StartupResult::RunSetup);
     EXPECT_TRUE(log.empty());
 }
 
@@ -173,7 +173,7 @@ TEST_F(ControllerTest, ReportsUnreadableStorage) {
 
 TEST_F(ControllerTest, RecoversInterruptedWifi) {
     create(StartingState{{42, PROFILE_A}});
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     EXPECT_EQ(wifi->recovered, (std::vector<ActivationId>{{42, PROFILE_A}}));
 
     controller->handle_get_result({42}, session);
@@ -193,7 +193,7 @@ TEST_F(ControllerTest, IgnoresRequestsBeforeStart) {
 // -----------------------------------------------------------------------------
 
 TEST_F(ControllerTest, SavesBeforeReplyingAndStartingWifi) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);
 
     EXPECT_EQ(log, (Log{"save", "reply", "start wifi"}));
@@ -204,7 +204,7 @@ TEST_F(ControllerTest, SavesBeforeReplyingAndStartingWifi) {
 }
 
 TEST_F(ControllerTest, RefusesAttemptThatCannotBeSaved) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     store->fail_next_save = true;
     controller->handle_configure(configure(42), session);
 
@@ -218,7 +218,7 @@ TEST_F(ControllerTest, RefusesAttemptThatCannotBeSaved) {
 }
 
 TEST_F(ControllerTest, RejectsInvalidCredentialsWithoutWriting) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42, "short"), session);
 
     EXPECT_EQ(log, Log{"reply"});
@@ -226,7 +226,7 @@ TEST_F(ControllerTest, RejectsInvalidCredentialsWithoutWriting) {
 }
 
 TEST_F(ControllerTest, IgnoresRequestFromClosedConnection) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     std::weak_ptr<Session> closed = std::make_shared<FakeSession>(log);
     controller->handle_configure(configure(42), closed);
     EXPECT_TRUE(log.empty());
@@ -237,7 +237,7 @@ TEST_F(ControllerTest, IgnoresRequestFromClosedConnection) {
 // -----------------------------------------------------------------------------
 
 TEST_F(ControllerTest, SavesResultBeforeReporting) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);
     log.clear();
 
@@ -249,7 +249,7 @@ TEST_F(ControllerTest, SavesResultBeforeReporting) {
 
 /** A result that finishes after a reconnect reaches the new session. */
 TEST_F(ControllerTest, DeliversResultToCurrentSession) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);
     session.reset();
 
@@ -262,7 +262,7 @@ TEST_F(ControllerTest, DeliversResultToCurrentSession) {
 }
 
 TEST_F(ControllerTest, SavesResultWithoutConnectedSession) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);
     session.reset();
 
@@ -272,7 +272,7 @@ TEST_F(ControllerTest, SavesResultWithoutConnectedSession) {
 
 /** The Wi-Fi outcome cannot be saved: finish with a failure instead of replying. */
 TEST_F(ControllerTest, FinishesWhenResultCannotBeSaved) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);
     log.clear();
 
@@ -285,7 +285,7 @@ TEST_F(ControllerTest, FinishesWhenResultCannotBeSaved) {
 }
 
 TEST_F(ControllerTest, IgnoresCompletionOfEarlierAttempt) {
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(41), session);
     wifi->completions.at(0)(ResultCode::AuthenticationFailed);
     controller->handle_configure(configure(42), session);
@@ -303,7 +303,7 @@ TEST_F(ControllerTest, IgnoresCompletionOfEarlierAttempt) {
 
 TEST_F(ControllerTest, StopsOnlyAfterSavingAcknowledgement) {
     create(ConfiguredState{42});
-    ASSERT_EQ(controller->start(), StartupResult::Serve);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
 
     store->fail_next_save = true;
     controller->handle_acknowledge({42}, session);

@@ -14,8 +14,8 @@ namespace hop::daemon::provisioning {
 
 /** What main does after Controller::start(). */
 enum class StartupResult {
-    /** Start BLE setup. */
-    Serve,
+    /** Setup is not finished yet. Start BLE and handle requests. */
+    RunSetup,
     /** Setup was finished on an earlier boot. Exit successfully without BLE. */
     AlreadyCompleted,
     /** The saved state is unreadable. Exit with a failure so that systemd retries. */
@@ -97,10 +97,10 @@ class Controller {
     storage::Store& m_store;
     Service& m_service;
     UuidGenerator m_new_uuid;
-    std::optional<StateMachine> m_machine;
-    /** False before start() and after FinishWithSuccess or FinishWithFailure. Requests are then
-     * dropped. */
-    bool m_serving = false;
+    /** Idle until start() restores the saved state. Requests are dropped before that. */
+    StateMachine m_machine{IdleState{}};
+    /** True from a RunSetup start() until a Finish action. Requests are dropped otherwise. */
+    bool m_setup_running = false;
     /** The session of the latest request. Receives every reply, including a later Result. */
     std::weak_ptr<Session> m_session;
 

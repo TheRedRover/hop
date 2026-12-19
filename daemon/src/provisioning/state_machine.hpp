@@ -38,12 +38,12 @@ struct RecoverWifi {
     bool operator==(const RecoverWifi&) const = default;
 };
 
-/** Stop serving because setup is done. The daemon then exits with a success status. */
+/** Stop because setup is done. The daemon then exits with a success status. */
 struct FinishWithSuccess {
     bool operator==(const FinishWithSuccess&) const = default;
 };
 
-/** Stop serving after a fatal error. The daemon then exits with a failure status. */
+/** Stop after a fatal error. The daemon then exits with a failure status. */
 struct FinishWithFailure {
     bool operator==(const FinishWithFailure&) const = default;
 };

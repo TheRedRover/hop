@@ -79,8 +79,6 @@ TEST(StateCodec, RejectsWrongFieldCount) {
 
 /** Accept only canonical fields separated by single spaces and one final newline. */
 TEST(StateCodec, RejectsMalformedFields) {
-    const std::string uuid(UUID_TEXT);
-
     for (const auto& record : std::vector<std::string>{
              "HOP1 idle", "HOP1 idle \n", " HOP1 idle\n", "HOP1  idle\n", "HOP1\tidle\n",
              "HOP1 idle\r\n", "HOP1 idle\n\n", "HOP1 idle\nextra\n", "HOP1 configured +42\n",

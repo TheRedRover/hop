@@ -145,6 +145,9 @@ std::optional<wifi::ConnectionUuid> parse_uuid(std::string_view text) noexcept {
 
 } // namespace
 
+// std::visit throws only for a valueless variant. These states are trivially copyable and
+// can never become valueless.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 std::optional<std::size_t> encode(RecordBuffer& buffer, const provisioning::State& state) noexcept {
     RecordWriter record(buffer);
     record.add(FORMAT_VERSION);
