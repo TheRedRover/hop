@@ -1,15 +1,59 @@
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <stdlib.h>
+#include <string>
 #include <unistd.h>
 
-/** Check the startup diagnostic when the system bus is unavailable. */
-TEST(Startup, ReportsUnavailableSystemBus) {
+namespace {
+
+/** Runs hopd with its own configuration directory, removed after the test. */
+class StartupTest : public testing::Test {
+  protected:
+    void SetUp() override {
+        std::string pattern = std::filesystem::temp_directory_path() / "hopd-test.XXXXXX";
+        ASSERT_NE(mkdtemp(pattern.data()), nullptr);
+        directory = pattern;
+    }
+
+    void TearDown() override {
+        std::filesystem::remove_all(directory);
+    }
+
+    void write_device_id(const std::string& id) {
+        std::ofstream(directory / "device-id") << id << '\n';
+    }
+
+    /** Replace the death test's child process with hopd. */
+    [[noreturn]]
+    void run_hopd() {
+        unsetenv("INVOCATION_ID");
+        setenv("CONFIGURATION_DIRECTORY", directory.c_str(), 1);
+        execl(HOPD_PATH, "hopd", nullptr);
+        _exit(127);
+    }
+
+    std::filesystem::path directory;
+};
+
+TEST_F(StartupTest, ReportsMissingDeviceId) {
+    EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1),
+                "hopd: Cannot read the device ID from \\$CONFIGURATION_DIRECTORY/device-id");
+}
+
+TEST_F(StartupTest, ReportsInvalidDeviceId) {
+    write_device_id("not-an-id");
+    EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1), "hopd: Cannot read the device ID");
+}
+
+TEST_F(StartupTest, ReportsUnavailableSystemBus) {
+    write_device_id("1234ABCD");
     EXPECT_EXIT(
         {
-            unsetenv("INVOCATION_ID");
             setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/dev/null/hop-test", 1);
-            execl(HOPD_PATH, "hopd", nullptr);
-            _exit(127);
+            run_hopd();
         },
         testing::ExitedWithCode(1), "hopd: Cannot open system D-Bus:");
 }
+
+} // namespace

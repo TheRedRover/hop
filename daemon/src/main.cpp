@@ -1,7 +1,15 @@
+#include "ble/advertisement.hpp"
+#include "device/device_id_reader.hpp"
+#include "hop/transport/ble/local_name.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-daemon.h>
 #include <systemd/sd-event.h>
@@ -21,6 +29,21 @@ void log_message(int priority, const char* message, const char* detail = "") {
 /** Log a failed operation with its negative errno value. */
 void log_failure(const char* operation, int error) {
     log_message(LOG_ERR, operation, std::strerror(-error));
+}
+
+/** Read the device ID from $CONFIGURATION_DIRECTORY/device-id. systemd sets the variable. */
+std::optional<std::string> read_configured_device_id() {
+    const char* directory = std::getenv("CONFIGURATION_DIRECTORY");
+    if (!directory) {
+        return std::nullopt;
+    }
+
+    std::ifstream file(std::filesystem::path(directory) / "device-id");
+    if (!file) {
+        return std::nullopt;
+    }
+
+    return hop::daemon::device::read_device_id(file);
 }
 
 /** Release the event loop. */
@@ -45,6 +68,12 @@ using BusPtr = std::unique_ptr<sd_bus, BusCloser>;
 
 /** Run hopd until systemd or the user stops it. */
 int main() {
+    const auto device_id = read_configured_device_id();
+    if (!device_id) {
+        log_message(LOG_ERR, "Cannot read the device ID from $CONFIGURATION_DIRECTORY/device-id");
+        return EXIT_FAILURE;
+    }
+
     sd_event* raw_event = nullptr;
     int error = sd_event_new(&raw_event);
     if (error < 0) {
@@ -80,6 +109,21 @@ int main() {
     error = sd_bus_set_exit_on_disconnect(bus.get(), true);
     if (error < 0) {
         log_failure("Cannot exit on D-Bus disconnect: ", error);
+        return EXIT_FAILURE;
+    }
+
+    // Without advertising no configurator can find the device, so losing it is fatal.
+    const auto on_failure = [&event](std::string_view reason) {
+        log_message(LOG_ERR, std::string(reason).c_str());
+        sd_event_exit(event.get(), EXIT_FAILURE);
+    };
+
+    // The device ID is valid, so the local name always exists.
+    auto local_name = hop::transport::ble::make_local_name(*device_id).value_or("");
+    const auto advertisement = hop::daemon::ble::Advertisement::create(
+        bus.get(), std::move(local_name), on_failure, error);
+    if (!advertisement) {
+        log_failure("Cannot register the advertisement: ", error);
         return EXIT_FAILURE;
     }
 

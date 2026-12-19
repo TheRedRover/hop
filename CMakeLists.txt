@@ -13,6 +13,7 @@ pkg_check_modules(Uuid REQUIRED IMPORTED_TARGET uuid)
 add_subdirectory(lib)
 
 add_library(hop_daemon STATIC
+    daemon/src/ble/advertisement.cpp
     daemon/src/device/device_id_reader.cpp
     daemon/src/provisioning/controller.cpp
     daemon/src/provisioning/state_machine.cpp
