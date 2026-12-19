@@ -81,6 +81,7 @@ std::vector<std::uint8_t> packet(MessageType type, std::initializer_list<std::ui
         bytes.push_back(1);
         bytes.insert(bytes.end(), body);
     }
+
     return bytes;
 }
 

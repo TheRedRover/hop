@@ -32,6 +32,7 @@ constexpr std::optional<MessageType> parse_message_type(std::uint8_t code) noexc
         case MessageType::Error:
             return type;
     }
+
     return std::nullopt;
 }
 
@@ -54,6 +55,7 @@ constexpr std::string_view to_string(MessageType type) noexcept {
         case MessageType::Error:
             return "Error";
     }
+
     return "Unknown";
 }
 

@@ -47,9 +47,11 @@ Transition start_attempt(const wifi::ActivationId& activation) {
  */
 Transition record_outcome(AttemptId id, std::optional<ResultCode> failure) {
     State next = ConfiguredState{id};
+
     if (failure) {
         next = FailedState{id, *failure};
     }
+
     return {
         std::move(next),
         {SendToConfigurator{Result{id, failure}}},
@@ -123,6 +125,7 @@ Actions StateMachine::on_startup() const {
     if (const auto* starting = std::get_if<StartingState>(&m_state)) {
         return resume_wifi(starting->activation);
     }
+
     return {};
 }
 
@@ -134,16 +137,19 @@ Transition StateMachine::on_configure(const ConfigureRequest& request) const {
                 if (!request.credentials_valid) {
                     return reject(id, ErrorCode::InvalidCredentials);
                 }
+
                 return start_attempt(request.activation);
             },
             [&](const FailedState& failed) {
                 if (!request.credentials_valid) {
                     return reject(id, ErrorCode::InvalidCredentials);
                 }
+
                 // A retry needs a fresh ID so the failure stays identifiable.
                 if (failed.id == id) {
                     return reject(id, ErrorCode::AttemptAlreadyCompleted);
                 }
+
                 return start_attempt(request.activation);
             },
             // One attempt at a time, even for a repeated request with the same ID.
@@ -163,18 +169,21 @@ Actions StateMachine::on_get_result(AttemptId id) const {
                 if (failed.id != id) {
                     return send(unknown);
                 }
+
                 return send(Result{id, failed.code});
             },
             [&](const StartingState& starting) {
                 if (starting.activation.attempt_id != id) {
                     return send(unknown);
                 }
+
                 return send(Progress{id, ProgressStage::Connecting});
             },
             [&](const ConfiguredState& configured) {
                 if (configured.id != id) {
                     return send(unknown);
                 }
+
                 return send(Result{id, std::nullopt});
             },
             [&](const CompletedState&) { return send(Error{id, ErrorCode::ConfigurationClosed}); },
@@ -188,6 +197,7 @@ Transition StateMachine::on_acknowledge(AttemptId id) const {
     if (!configured || configured->id != id) {
         return ignore();
     }
+
     return close_setup(id);
 }
 
@@ -198,6 +208,7 @@ Transition StateMachine::on_wifi_finished(const wifi::ActivationId& activation,
     if (!starting || starting->activation != activation) {
         return ignore();
     }
+
     return record_outcome(activation.attempt_id, failure);
 }
 

@@ -23,9 +23,11 @@ std::optional<std::string> read_device_id(std::istream& input) {
         input.get();
         next = input.peek();
     }
+
     if (next != std::char_traits<char>::eof() || input.bad()) {
         return std::nullopt;
     }
+
     return std::string(id);
 }
 

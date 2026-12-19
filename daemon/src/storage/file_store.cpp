@@ -67,11 +67,13 @@ std::optional<provisioning::State> FileStore::load() const noexcept {
         if (errno == ENOENT) {
             return provisioning::IdleState{};
         }
+
         return std::nullopt;
     }
 
     struct stat status {};
     state_codec::RecordBuffer data;
+
     if (fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode) || status.st_size <= 0 ||
         status.st_size > static_cast<off_t>(data.size())) {
         return std::nullopt;
@@ -81,6 +83,7 @@ std::optional<provisioning::State> FileStore::load() const noexcept {
     if (!file.close() || count != status.st_size) {
         return std::nullopt;
     }
+
     return state_codec::decode(std::string_view(data.data(), count));
 }
 

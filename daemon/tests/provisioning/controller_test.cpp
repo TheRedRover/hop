@@ -47,6 +47,7 @@ class FakeStore final : public Store {
             m_log.push_back("save failed");
             return false;
         }
+
         m_log.push_back("save");
         saved = state;
         return true;

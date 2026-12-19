@@ -23,6 +23,7 @@ StartupResult Controller::start() {
     }
 
     m_machine.emplace(*saved);
+
     if (std::holds_alternative<CompletedState>(*saved)) {
         return StartupResult::AlreadyCompleted;
     }
@@ -39,6 +40,7 @@ void Controller::handle_configure(hop::provisioning::Configure request,
     if (!begin_request(session)) {
         return;
     }
+
     const ConfigureRequest event{{request.attempt_id, m_new_uuid()}, request.is_valid()};
     const Transition transition = m_machine->on_configure(event);
     apply(transition, std::move(request.credentials));
@@ -49,6 +51,7 @@ void Controller::handle_get_result(hop::provisioning::GetResult query,
     if (!begin_request(session)) {
         return;
     }
+
     const Actions actions = m_machine->on_get_result(query.attempt_id);
     std::optional<hop::wifi::WifiCredentials> no_credentials;
     execute(actions, no_credentials);
@@ -59,6 +62,7 @@ void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
     if (!begin_request(session)) {
         return;
     }
+
     const Transition transition = m_machine->on_acknowledge(ack.attempt_id);
     apply(transition);
 }
@@ -67,6 +71,7 @@ bool Controller::begin_request(const std::weak_ptr<Session>& session) {
     if (!m_serving || session.expired()) {
         return false;
     }
+
     m_session = session;
     return true;
 }
@@ -76,6 +81,7 @@ void Controller::handle_wifi_finished(const wifi::ActivationId& activation,
     if (!m_serving) {
         return;
     }
+
     const Transition transition = m_machine->on_wifi_finished(activation, failure);
     apply(transition);
 }
@@ -87,9 +93,12 @@ void Controller::apply(const Transition& transition,
             execute(transition.if_save_fails, credentials);
             return;
         }
+
         m_machine->enter(*transition.next_state);
     }
+
     execute(transition.actions, credentials);
+
     // Unused credentials are destroyed here, when the request ends.
 }
 
@@ -99,6 +108,7 @@ void Controller::execute(const Actions& actions,
         if (!m_serving) {
             return;
         }
+
         std::visit(detail::Overloaded{
                        [&](const SendToConfigurator& send) {
                            if (const auto session = m_session.lock()) {
@@ -112,6 +122,7 @@ void Controller::execute(const Actions& actions,
                                m_service.finish_with_failure();
                                return;
                            }
+
                            auto settings = std::move(*credentials);
                            credentials.reset();
                            m_wifi->start(start.activation, std::move(settings),

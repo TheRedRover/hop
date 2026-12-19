@@ -32,6 +32,7 @@ TEST(StateCodec, RoundTripsEveryState) {
         {ConfiguredState{0}, "HOP1 configured 0\n"},
         {CompletedState{18446744073709551615u}, "HOP1 completed 18446744073709551615\n"},
     };
+
     for (const auto& [state, record] : cases) {
         SCOPED_TRACE(record);
         EXPECT_EQ(encode(state), record);
@@ -67,6 +68,7 @@ TEST(StateCodec, RejectsOtherVersionsAndPhases) {
 /** Each phase has a fixed number of fields. */
 TEST(StateCodec, RejectsWrongFieldCount) {
     const std::string uuid(UUID_TEXT);
+
     for (const auto& record : std::vector<std::string>{
              "HOP1 idle 1\n", "HOP1 failed 42\n", "HOP1 failed 42 2 3\n", "HOP1 configured\n",
              "HOP1 configured 42 43\n", "HOP1 completed\n", "HOP1 starting 42\n",
@@ -78,6 +80,7 @@ TEST(StateCodec, RejectsWrongFieldCount) {
 /** Accept only canonical fields separated by single spaces and one final newline. */
 TEST(StateCodec, RejectsMalformedFields) {
     const std::string uuid(UUID_TEXT);
+
     for (const auto& record : std::vector<std::string>{
              "HOP1 idle", "HOP1 idle \n", " HOP1 idle\n", "HOP1  idle\n", "HOP1\tidle\n",
              "HOP1 idle\r\n", "HOP1 idle\n\n", "HOP1 idle\nextra\n", "HOP1 configured +42\n",

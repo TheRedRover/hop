@@ -35,9 +35,11 @@ class RecordWriter {
             m_valid = false;
             return;
         }
+
         if (separator != 0) {
             *m_next++ = ' ';
         }
+
         m_next = std::copy(text.begin(), text.end(), m_next);
     }
 
@@ -54,6 +56,7 @@ class RecordWriter {
             m_valid = false;
             return;
         }
+
         std::array<char, UUID_STR_LEN> text;
         uuid_unparse_lower(uuid.data(), text.data());
         add(std::string_view(text.data(), UUID_TEXT_LENGTH));
@@ -65,6 +68,7 @@ class RecordWriter {
         if (!m_valid || m_next == m_end) {
             return std::nullopt;
         }
+
         *m_next++ = '\n';
         return static_cast<std::size_t>(m_next - m_begin);
     }
@@ -85,16 +89,20 @@ struct Fields {
 /** Split on single spaces. Reject empty fields and records with too many fields. */
 std::optional<Fields> split(std::string_view line) noexcept {
     Fields fields;
+
     for (;;) {
         const auto end = line.find(' ');
         const auto field = line.substr(0, end);
         if (field.empty() || fields.count == MAX_FIELDS) {
             return std::nullopt;
         }
+
         fields.values[fields.count++] = field;
+
         if (end == std::string_view::npos) {
             return fields;
         }
+
         line.remove_prefix(end + 1);
     }
 }
@@ -104,18 +112,21 @@ std::optional<std::uint64_t> parse_number(std::string_view text) noexcept {
     if (text.empty() || (text.size() > 1 && text.front() == '0')) {
         return std::nullopt;
     }
+
     std::uint64_t value = 0;
     const auto* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, value);
     if (result.ec != std::errc{} || result.ptr != end) {
         return std::nullopt;
     }
+
     return value;
 }
 
 /** Parse a non-null UUID written exactly as the encoder writes it. */
 std::optional<wifi::ConnectionUuid> parse_uuid(std::string_view text) noexcept {
     wifi::ConnectionUuid uuid{};
+
     if (text.size() != UUID_TEXT_LENGTH ||
         uuid_parse_range(text.data(), text.data() + text.size(), uuid.data()) != 0 ||
         uuid_is_null(uuid.data())) {
@@ -128,6 +139,7 @@ std::optional<wifi::ConnectionUuid> parse_uuid(std::string_view text) noexcept {
     if (text != std::string_view(canonical.data(), UUID_TEXT_LENGTH)) {
         return std::nullopt;
     }
+
     return uuid;
 }
 
@@ -165,21 +177,25 @@ std::optional<provisioning::State> decode(std::string_view record) noexcept {
     if (!record.ends_with('\n')) {
         return std::nullopt;
     }
+
     record.remove_suffix(1);
 
     const auto fields = split(record);
     if (!fields || fields->count < 2 || fields->values[0] != FORMAT_VERSION) {
         return std::nullopt;
     }
+
     const auto phase = fields->values[1];
     const auto values = std::span(fields->values).subspan(2, fields->count - 2);
 
     if (phase == PHASE_IDLE && values.empty()) {
         return provisioning::IdleState{};
     }
+
     if (values.empty()) {
         return std::nullopt;
     }
+
     const auto id = parse_number(values[0]);
     if (!id) {
         return std::nullopt;
@@ -188,23 +204,29 @@ std::optional<provisioning::State> decode(std::string_view record) noexcept {
     if (phase == PHASE_CONFIGURED && values.size() == 1) {
         return provisioning::ConfiguredState{*id};
     }
+
     if (phase == PHASE_COMPLETED && values.size() == 1) {
         return provisioning::CompletedState{*id};
     }
+
     if (phase == PHASE_FAILED && values.size() == 2) {
         const auto code = parse_number(values[1]);
         if (!code) {
             return std::nullopt;
         }
+
         return provisioning::FailedState{*id, hop::provisioning::ResultCode{*code}};
     }
+
     if (phase == PHASE_STARTING && values.size() == 2) {
         const auto uuid = parse_uuid(values[1]);
         if (!uuid) {
             return std::nullopt;
         }
+
         return provisioning::StartingState{{*id, *uuid}};
     }
+
     return std::nullopt;
 }
 

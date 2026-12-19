@@ -103,6 +103,7 @@ class Controller {
     bool m_serving = false;
     /** The session of the latest request. Receives every reply, including a later Result. */
     std::weak_ptr<Session> m_session;
+
     // Declared last so it is destroyed first and cancels callbacks into this object.
     std::unique_ptr<wifi::Activation> m_wifi;
 };

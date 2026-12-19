@@ -22,6 +22,7 @@ class FileStoreTest : public testing::Test {
 
     void TearDown() override {
         std::error_code error;
+
         if (!path.empty()) {
             std::filesystem::remove_all(directory, error);
             EXPECT_FALSE(error);
@@ -53,6 +54,7 @@ TEST_F(FileStoreTest, ReopensEachState) {
         IdleState{},
     };
     FileStore writer(path);
+
     for (const auto& state : states) {
         ASSERT_TRUE(writer.save(state));
         EXPECT_EQ(FileStore(path).load(), state);

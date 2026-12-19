@@ -69,6 +69,7 @@ inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
         case PersonalSecurity::Wpa3Only:
             return is_valid_wpa3_passphrase(auth.passphrase);
     }
+
     return false;
 }
 
