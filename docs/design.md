@@ -1,0 +1,202 @@
+# HOP design
+
+This living document records the design decisions, their trade-offs and
+what has been verified. Update it with each decision. Mark anything not yet
+run on real hardware as **unverified**.
+
+## Problem and constraints
+
+A facilities technician provisions a headless Linux device with Wi-Fi
+settings from a laptop. The two peers share no network and have no internet
+access at the start. The device must connect to a real WPA2/WPA3-Personal network.
+Credentials never cross the air in plaintext. The technician needs a GUI, a
+definite result per device and a retry path, with no shell.
+
+## Decisions
+
+### D1. BLE for setup, Wi-Fi station mode for operation
+
+The setup channel stays up while the device's only Wi-Fi radio connects to the
+target network, so the laptop sees progress and failure reasons. The laptop
+keeps its own network or stays offline.
+
+Trade-offs: both peers need BLE. A device SoftAP would work on Wi-Fi-only
+boards but loses the feedback path when the radio switches to station mode.
+SoftAP remains a documented alternative behind the same session layer.
+
+### D2. Per-device setup secret, no Bluetooth pairing
+
+Each device holds a unique 32-byte random setup secret, staged securely
+before deployment. The laptop imports `device_id,setup_secret` rows from a
+protected CSV or manual entry. The advertised device ID is only a discovery
+hint.
+
+BLE link encryption (AES-CCM) is sound, but pairing does not authenticate a
+display-less device well:
+
+- Just Works has no protection against an active man in the middle.
+- Numeric Comparison needs a display on both peers.
+- Passkey Entry with a static per-device code is 20 bits. An active attacker
+  can learn it bit by bit in one aborted attempt, so the specification forbids
+  reusing it.
+- LE Secure Connections OOB pairing fits the idea of a per-device key, but
+  BlueZ exposes LE OOB only through the management API and Qt does not support
+  it.
+
+Pairing also authenticates the link, not the operator. It relies on OS dialogs
+and bond storage outside the daemon's control. HOP therefore authenticates at
+the application layer and never relies on pairing.
+
+Trade-offs: the CSV is bearer material. Whoever copies it can impersonate
+either peer for the listed devices. Possession of the secret does not identify
+an individual technician.
+
+### D3. TLS 1.3 with an external PSK (OpenSSL)
+
+Both peers run a standard TLS 1.3 handshake keyed by the setup secret:
+
+- PSK identity: device ID. PSK: the 32-byte setup secret.
+- TLS 1.3 only, `TLS_AES_128_GCM_SHA256`, PSK with (EC)DHE key exchange.
+- No certificates, no session tickets, no resumption, no 0-RTT.
+- A handshake without the matching PSK fails. There is no plaintext fallback.
+- Wi-Fi settings are sent only after the handshake completes, as encrypted
+  application records. The protocol messages in
+  [messages.cddl](protocol/messages.cddl) travel only inside the session.
+
+OpenSSL is maintained, available on Ubuntu and in Yocto core, and needs no
+custom cryptography. Noise `NNpsk0` was the alternative. It is smaller but
+needs a less widely packaged library.
+
+**Verified (single process, OpenSSL 3.0.13, Ubuntu 24.04):** the handshake
+completes in three flights totalling 561 bytes (272, 225, 64). A one-bit
+different secret fails at the first flight with `binder does not verify`. An
+application record adds about 22 bytes. Integration notes:
+`BIO_set_mem_eof_return(bio, -1)` for memory BIOs, and call `SSL_get_error`
+right after the failing call.
+
+**Unverified:** that the key exchange actually uses ECDHE, and the OpenSSL
+version on the target image.
+
+### D4. Transport: L2CAP connection-oriented channel
+
+The device advertises `HOP-<device ID>` through BlueZ and listens on an LE
+L2CAP CoC socket with a fixed dynamic PSM. The kernel provides segmentation,
+ordering, credit-based flow control and disconnect detection, so OpenSSL can
+use the socket directly. One accepted connection is the single active writer.
+
+`SOCK_SEQPACKET` keeps packet boundaries. Reads must use a buffer of at least
+the channel MTU, or the rest of the packet is lost. The socket requests
+`BT_SECURITY_LOW` so the kernel never starts pairing.
+
+**Unverified:** LE CoC between the laptop and the Raspberry Pi 3B+, the PSM
+and the privileges needed to bind it. Fallback: one custom GATT service with a
+write characteristic and an indicate-and-read path. BlueZ long writes and long
+reads carry values up to 512 bytes, which fits every TLS flight.
+
+### D5. Device state model
+
+The daemon handles one event at a time on a single thread. The logic is split
+in two:
+
+- `ProvisioningMachine` decides. It is a Mealy machine: for the current state
+  and one event it returns the next state and a list of actions. It does no
+  I/O.
+- `ProvisioningController` executes. It saves the next state, enters it and
+  only then executes the actions: replies to the configurator, Wi-Fi, finishing setup.
+  It makes no decisions of its own.
+
+The current state is always the one last saved, so a restart resumes from it.
+
+```text
+              Configure(new ID)          Wi-Fi OK             Acknowledge
+    Idle ─────────────────────► Starting ─────────► Configured ──────────► Completed
+                                 │  ▲
+                     Wi-Fi error │  │ Configure(new ID)
+                                 ▼  │
+                                Failed
+```
+
+| State | Configure(id) | GetResult(id) | Acknowledge(id) | Wi-Fi done |
+|---|---|---|---|---|
+| Idle | Start the attempt | UnknownAttempt | Ignore | Ignore |
+| Failed | Start the attempt; same ID: AttemptAlreadyCompleted | Its failure | Ignore | Ignore |
+| Starting | AttemptActive | Progress | Ignore | Save Configured or Failed, send Result |
+| Configured | ConfigurationClosed | Success | Save Completed, stop setup | Ignore |
+| Completed | ConfigurationClosed | ConfigurationClosed | Ignore | Ignore |
+
+Invalid credentials get `InvalidCredentials` in Idle and Failed. A GetResult
+or Acknowledge with another attempt ID gets `UnknownAttempt` or is ignored.
+The full table is in `daemon/src/provisioning/machine.hpp`.
+
+- State file records: `idle`, `failed id code`, `starting id uuid`, `configured id` and
+  `completed id`. They never contain credentials.
+- The device remembers only the outcome of the latest attempt.
+- After a restart in `starting`, the daemon asks NetworkManager about the saved
+  profile UUID. A missing profile means `Interrupted`.
+- If a save fails before Wi-Fi was touched, the device replies
+  `StorageWriteFailed` and keeps its state. If it fails after Wi-Fi may have
+  changed, the daemon exits with a failure. Whether systemd starts it again is
+  a deployment choice. On the next start, recovery combines the saved state
+  with what NetworkManager reports.
+- Replies go to the session of the latest request, so a Result reaches the
+  configurator even after it reconnects.
+
+**Planned (A.4):** report the real progress stage, and close setup on its own
+when `Configured` is not acknowledged within a recovery window.
+
+### D6. Wi-Fi activation through NetworkManager
+
+- Use the NetworkManager D-Bus API. Never put secrets in command lines,
+  environment variables or logs.
+- Create an in-memory candidate profile bound to the Wi-Fi interface, with a
+  UUID that the daemon owns.
+- Report success only when the active connection is activated on the intended
+  interface, with the requested SSID and a usable IPv4 address.
+- Write the profile to disk before saving `configured`. Delete the candidate on
+  failure and keep the previous working profile.
+- Map device state reasons to result codes. Use `AssociationFailed` when the
+  cause is ambiguous. Bound every wait with a timeout.
+
+## Protocol codes
+
+Shared by both peers in `lib/include/hop/provisioning/`. Unknown values must be
+handled: an unknown stage counts as ongoing work and an unknown result as a
+generic failure.
+
+| Result code | Meaning | Error code | Meaning |
+|---|---|---|---|
+| 1 | Interrupted | 1 | InvalidCredentials |
+| 2 | AuthenticationFailed | 2 | AttemptActive |
+| 3 | NetworkNotFound | 3 | AttemptAlreadyCompleted |
+| 4 | NoAddress | 4 | ConfigurationClosed |
+| 5 | Timeout | 5 | StorageWriteFailed |
+| 6 | AssociationFailed | 6 | UnknownAttempt |
+
+Progress stages: 1 Connecting, 2 ObtainingAddress.
+
+## Plan
+
+- A. Simplify the daemon:
+  - A.1 Shared codes (done).
+  - A.2 State file format (done).
+  - A.3 Provisioning machine and controller (done).
+  - A.4 Progress stages and the recovery window.
+  - A.5 Documentation.
+- B. End-to-end risk check:
+  - B.1 sd-event main loop.
+  - B.2 Advertising and an L2CAP echo test between the laptop and the Pi.
+  - B.3 NetworkManager adapter.
+  - B.4 Minimal CLI client.
+- C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,
+  tampering and a new session after reconnecting.
+- D. Configurator: queue, CSV import, per-row result and retry. The UI stack is
+  still open.
+- E. Raspberry Pi deployment, systemd unit, evidence, README, architecture
+  writeup and the 200-device scenario.
+
+## Open questions
+
+- UI stack for the configurator. Candidate: C++ with Qt6 Widgets, sharing
+  `libhop` and OpenSSL.
+- Hardware availability and test topology: Raspberry Pi access over Ethernet
+  or a serial console, and a disposable test access point.

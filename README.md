@@ -41,7 +41,7 @@ the build host only. To select a specific tool, use `-DZCBOR_EXECUTABLE=/path/to
 
 Keep the schema within the zcbor 0.9.3 subset. Use inline headers and named
 map alternatives. CDDL checks WPA2-compatible passphrase length. The
-configuration handler checks printable ASCII and rejects empty WPA3 passphrases
+daemon checks printable ASCII and rejects empty WPA3 passphrases
 before accepting an attempt. The encoder validates the settings before sending.
 
 ## Planned completion and retry behaviour
@@ -51,8 +51,13 @@ before accepting an attempt. The encoder validates the settings before sending.
   reboots. BLE stays available for authenticated result retrieval until acknowledgement.
 - If the laptop times out, it shows **Result unknown**. **Try again** reconnects and sends
   `GetResult` with the original attempt ID. This retrieves the outcome without connecting again.
-- The laptop saves the successful `Result` and sends `Acknowledge`. When `hopd` receives it,
-  it closes the BLE setup service. Changing networks after setup is outside the demo scope.
+- The laptop saves the successful `Result` and sends `Acknowledge`. After a matching
+  acknowledgement, `hopd` saves `Completed`, stops BLE setup and exits successfully.
+- On later boots, `hopd` exits without starting BLE if it reads `Completed`.
+  The system handles factory reset. Changing networks after setup is outside the demo scope.
+
+See [the device state model](docs/design.md#d5-device-state-model) for the
+transitions and recovery rules.
 
 ## CBOR map ordering
 
