@@ -4,10 +4,8 @@ add_executable(hop_lib_tests
     security/secret_test.cpp
     security/setup_secret_test.cpp
     security/tls_session_test.cpp
-    protocol/version_test.cpp
     transport/ble/address_test.cpp
     transport/ble/local_name_test.cpp
-    provisioning/message_type_test.cpp
     provisioning/code_names_test.cpp
     provisioning/attempt_id_test.cpp
     provisioning/message_codec_test.cpp

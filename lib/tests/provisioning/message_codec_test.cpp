@@ -1,6 +1,4 @@
 #include "hop/provisioning/message_codec.hpp"
-#include "hop/protocol/version.hpp"
-#include "hop/provisioning/message_type.hpp"
 #include "hop_decode.h"
 #include <algorithm>
 #include <array>
@@ -73,11 +71,23 @@ TEST(MessageCodec, RejectsShortBuffer) {
 namespace {
 using namespace hop::provisioning;
 
+/** Protocol version and message type codes, written out apart from the generated codec. */
+constexpr std::uint8_t VERSION = 1;
+
+enum class MessageType : std::uint8_t {
+    Configure = 1,
+    Accepted = 2,
+    Progress = 3,
+    Result = 4,
+    GetResult = 5,
+    Acknowledge = 6,
+    Error = 7,
+};
+
 /** Build a v1 test vector from the independent C++ codes. */
 std::vector<std::uint8_t> packet(MessageType type, std::initializer_list<std::uint8_t> body = {}) {
-    std::vector<std::uint8_t> bytes{
-        0xA1, 0, 0xA3, 0, hop::protocol::PROTOCOL_VERSION, 1, static_cast<std::uint8_t>(type),
-        2,    1};
+    std::vector<std::uint8_t> bytes{0xA1, 0, 0xA3, 0, VERSION, 1, static_cast<std::uint8_t>(type),
+                                    2,    1};
     if (body.size()) {
         bytes[0] = 0xA2;
         bytes.push_back(1);
