@@ -13,6 +13,8 @@ Client::Client(std::unique_ptr<Transport> transport) : m_transport(std::move(tra
 
 int Client::send(const provisioning::Request& request) {
     std::array<std::uint8_t, provisioning::MAX_REQUEST_SIZE> packet{};
+
+    // Select the encoder for the concrete request type.
     const auto size =
         std::visit([&](const auto& value) { return provisioning::encode(value, packet); }, request);
 
@@ -40,6 +42,8 @@ std::optional<provisioning::Reply> Client::receive(provisioning::AttemptId expec
     if (!message) {
         return std::nullopt;
     }
+
+    // Only reply types can be returned, and their attempt ID must match the request.
     return std::visit(
         [&](const auto& value) -> std::optional<provisioning::Reply> {
             if constexpr (std::is_constructible_v<provisioning::Reply, decltype(value)>) {
@@ -48,6 +52,7 @@ std::optional<provisioning::Reply> Client::receive(provisioning::AttemptId expec
                     return value;
                 }
             }
+
             return std::nullopt;
         },
         *message);

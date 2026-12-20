@@ -24,12 +24,15 @@ std::optional<Passphrase> Passphrase::read_line(int fd, int& error) {
             error = -errno;
             return std::nullopt;
         }
+
         if (count == 0 || byte == '\n') {
             byte = '\0';
             return text;
         }
+
         ++text.m_size;
     }
+
     error = -EMSGSIZE;
     return std::nullopt;
 }

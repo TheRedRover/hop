@@ -82,44 +82,8 @@ struct ConfigureRequest {
 // -----------------------------------------------------------------------------
 
 /**
- * Provisioning decisions without I/O.
- *
- * The path through the states is a straight line with one retry loop:
- *
- *               Configure(new ID)          Wi-Fi OK             Acknowledge
- *     Idle ─────────────────────► Starting ─────────► Configured ──────────► Completed
- *                                  │  ▲
- *                      Wi-Fi error │  │ Configure(new ID)
- *                                  ▼  │
- *                                 Failed
- *
- * The machine has four rules. The first three change the state and save it before their
- * actions are executed:
- *
- *   rule            transition                     actions                 if the save fails
- *   start_attempt   Idle/Failed -> Starting        Accepted, start Wi-Fi   Error 5
- *   record_outcome  Starting -> Configured/Failed  Result                  finish with failure
- *   close_setup     Configured -> Completed        finish with success     Error 5
- *   find_outcome    after boot in Starting         find Wi-Fi outcome      (nothing is saved)
- *
- * What each event does in each state. Anything other than a rule keeps the state:
- *
- *   state       Configure(id)            GetResult(id)            Acknowledge(id)  Wi-Fi done
- *   Idle        start_attempt | Error 1  Error 6                  ignore           ignore
- *   Failed      start_attempt | Error 1  own ID: Result(failure)  ignore           ignore
- *               or Error 3 (same ID)     else Error 6
- *   Starting    Error 2                  own ID: Progress         ignore           same activation:
- *                                        else Error 6                              record_outcome
- *   Configured  Error 4                  own ID: Result(success)  own ID:          ignore
- *                                        else Error 6             close_setup
- *   Completed   Error 4                  Error 4                  ignore           ignore
- *
- * Error codes: 1 invalid credentials, 2 attempt active, 3 attempt already completed,
- * 4 configuration closed, 5 storage write failed, 6 unknown attempt.
- *
- * The current state is always the one last saved. Handlers only read it and return an answer:
- * a Transition if the event can change the state, plain Actions if it never can. The
- * controller saves the new state and calls enter() before it executes the actions.
+ * Decide transitions without I/O. Only enter() changes the current state, after the
+ * controller saves it. A read-only event returns actions directly.
  */
 class StateMachine {
   public:

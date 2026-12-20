@@ -58,6 +58,8 @@ void Connection::send(hop::provisioning::Reply reply) {
     }
 
     std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> packet{};
+
+    // Select the encoder for the concrete reply type.
     const auto size = std::visit(
         [&](const auto& value) { return hop::provisioning::encode(value, packet); }, reply);
     if (!size) {
@@ -208,7 +210,6 @@ void Connection::on_timeout() {
 }
 
 void Connection::dispatch(hop::provisioning::Message message) {
-    // Pass a request to the handler by its type, and close the connection for any other one.
     const auto handle = hop::detail::Overloaded{
         [this](hop::provisioning::Configure& request) {
             m_handler.handle_configure(std::move(request), weak_from_this());
@@ -225,6 +226,7 @@ void Connection::dispatch(hop::provisioning::Message message) {
         },
     };
 
+    // Route each request to its handler and close the connection if the peer sent a reply.
     std::visit(handle, message);
 }
 

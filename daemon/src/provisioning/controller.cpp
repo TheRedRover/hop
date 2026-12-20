@@ -133,12 +133,14 @@ void Controller::run_actions(const Actions& actions, std::weak_ptr<Session> reci
 
         log::message(LOG_DEBUG, "Action: ", describe(action));
 
+        // Run the handler for the action chosen by the state machine.
         std::visit(detail::Overloaded{
                        [&](const SendToConfigurator& send) {
                            if (std::holds_alternative<hop::provisioning::Accepted>(send.message) ||
                                std::holds_alternative<hop::provisioning::Progress>(send.message)) {
                                m_waiter = recipient;
                            }
+
                            if (const auto session = recipient.lock()) {
                                session->send(send.message);
                            }
@@ -163,6 +165,7 @@ void Controller::start_wifi(wifi::ActivationId activation,
         finish_with_failure("Cannot start Wi-Fi: no credentials");
         return;
     }
+
     auto settings = std::exchange(credentials, std::nullopt);
     if (!m_wifi->start_async(activation, std::move(*settings), make_wifi_callback(activation))) {
         finish_with_failure("Cannot send the Wi-Fi request");

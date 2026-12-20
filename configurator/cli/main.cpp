@@ -147,6 +147,8 @@ void print_reply(const Reply& reply) {
                         code.c_str());
         },
     };
+
+    // Print the fields that belong to this reply type.
     std::visit(print, reply);
     std::fflush(stdout);
 }
@@ -164,6 +166,7 @@ int print_replies_until_outcome(Client& client, AttemptId expected) {
         if (const auto* result = std::get_if<hop::provisioning::Result>(&*reply)) {
             return result->error_code ? 1 : 0;
         }
+
         if (std::holds_alternative<hop::provisioning::Error>(*reply)) {
             return 1;
         }
@@ -258,6 +261,7 @@ int main(int argc, char** argv) {
         if (!passphrase) {
             return fail("cannot read the passphrase", error);
         }
+
         error = client.send(hop::provisioning::Configure{
             *attempt_id, {argv[6], hop::wifi::PersonalAuth(passphrase->view(), security)}});
     }

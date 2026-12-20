@@ -17,6 +17,7 @@ std::string with_id(std::string_view name, hop::provisioning::AttemptId id) {
 std::string describe(const hop::provisioning::Reply& message) {
     namespace p = hop::provisioning;
 
+    // Include the stage or outcome only for replies that carry one.
     return std::visit(
         detail::Overloaded{
             [](const p::Accepted& m) { return with_id("Accepted", m.attempt_id); },
@@ -38,6 +39,7 @@ std::string describe(const hop::provisioning::Reply& message) {
 } // namespace
 
 std::string describe(const State& state) {
+    // Select the log fields for the current state without exposing the profile UUID.
     return std::visit(
         detail::Overloaded{
             [](const IdleState&) { return std::string("Idle"); },
@@ -52,6 +54,7 @@ std::string describe(const State& state) {
 }
 
 std::string describe(const Action& action) {
+    // Describe the action using its reply or attempt ID when available.
     return std::visit(
         detail::Overloaded{
             [](const SendToConfigurator& a) { return "send " + describe(a.message); },
