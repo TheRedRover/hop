@@ -99,18 +99,30 @@ std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* ev
         return nullptr;
     }
 
-    // With several Wi-Fi devices the lowest path wins, so the choice does not depend on order.
     std::string device;
     for (const std::string& path : paths) {
         std::uint32_t type = 0;
         const int result =
             sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), DEVICE_INTERFACE.data(),
                                         "DeviceType", &bus_error, 'u', &type);
-        sd_bus_error_free(&bus_error);
-
-        if (result >= 0 && type == nm::NM_DEVICE_TYPE_WIFI && (device.empty() || device > path)) {
-            device = path;
+        if (result < 0) {
+            log_error("Cannot read DeviceType: ", &bus_error);
+            sd_bus_error_free(&bus_error);
+            error = result;
+            return nullptr;
         }
+
+        if (type != nm::NM_DEVICE_TYPE_WIFI) {
+            continue;
+        }
+
+        if (!device.empty()) {
+            log::message(LOG_ERR, "Cannot select a Wi-Fi device: multiple adapters found");
+            error = -ENOTUNIQ;
+            return nullptr;
+        }
+
+        device = path;
     }
 
     if (device.empty()) {

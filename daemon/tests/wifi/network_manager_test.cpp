@@ -55,6 +55,7 @@ class FakeNetworkManager {
   public:
     /** Set before start(). */
     bool has_wifi = true;
+    bool second_wifi = false;
     bool reject_activation = false;
     /** States sent right after AddAndActivateConnection2 is answered. */
     std::vector<StateChange> states_after_activation;
@@ -205,7 +206,8 @@ class FakeNetworkManager {
         const std::string_view property = name;
 
         if (property == "DeviceType") {
-            const std::uint32_t type = path == WIFI_DEVICE ? NM_DEVICE_TYPE_WIFI : 1;
+            const std::uint32_t type =
+                (path == WIFI_DEVICE || second_wifi) ? NM_DEVICE_TYPE_WIFI : 1;
             return sd_bus_reply_method_return(call, "v", "u", type);
         }
 
@@ -368,6 +370,19 @@ class NetworkManagerTest : public ::testing::Test {
 };
 
 } // namespace
+
+TEST_F(NetworkManagerTest, RejectsAmbiguousDevicesWithoutTouchingTheActiveProfile) {
+    fake->second_wifi = true;
+    fake->active_profile = OTHER_PROFILE;
+    create();
+    fake->stop();
+
+    EXPECT_EQ(adapter, nullptr);
+    EXPECT_EQ(create_error, -ENOTUNIQ);
+    EXPECT_TRUE(fake->activated_device.empty());
+    EXPECT_FALSE(fake->deleted);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
 
 TEST_F(NetworkManagerTest, FailsWithoutWifiDevice) {
     fake->has_wifi = false;

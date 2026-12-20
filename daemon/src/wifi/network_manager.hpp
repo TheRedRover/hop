@@ -32,7 +32,7 @@ class NetworkManager final : public Activation {
      * Find the Wi-Fi device. The lookup blocks on D-Bus, so call this before the event loop runs.
      *
      * @param error Receives a negative errno-style value on failure, -ENODEV without a Wi-Fi
-     * device.
+     * device or -ENOTUNIQ with more than one.
      */
     static std::unique_ptr<NetworkManager> create(sd_bus* bus, sd_event* event, int& error,
                                                   Timeouts timeouts = {});
