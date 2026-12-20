@@ -97,6 +97,11 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         sd_event_unref(m_event);
     }
 
+    /** The simulated configurator must respect the daemon's receive MTU. */
+    std::size_t max_packet_size() const override {
+        return MTU;
+    }
+
     /** The configurator's TLS session sends a packet. */
     int send_packet(std::span<const std::uint8_t> packet) override {
         const auto length = static_cast<ssize_t>(packet.size());

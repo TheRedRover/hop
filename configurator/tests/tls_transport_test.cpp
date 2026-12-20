@@ -26,15 +26,27 @@ using hop::test::Outbox;
 using hop::test::Packet;
 using namespace std::chrono_literals;
 
+constexpr std::size_t MTU = 672;
+
 /** Plays the device: a TLS server that answers each message with respond(). */
 class FakeDevice final : public Transport {
   public:
     explicit FakeDevice(const DeviceKey& key = make_key()) {
+        m_to_client.limit = MTU;
         int error = 0;
         m_session = TlsSession::create(TlsRole::Server, key, m_to_client, error);
     }
 
+    /** The largest packet the simulated device accepts. */
+    std::size_t max_packet_size() const override {
+        return MTU;
+    }
+
     int send_packet(std::span<const std::uint8_t> packet) override {
+        if (packet.size() > MTU) {
+            return -EMSGSIZE;
+        }
+
         sent.emplace_back(packet.begin(), packet.end());
         if (silent) {
             return 0;
@@ -55,6 +67,10 @@ class FakeDevice final : public Transport {
 
         const Packet packet = m_to_client.packets.front();
         m_to_client.packets.pop_front();
+        if (packet.size() > buffer.size()) {
+            return -EMSGSIZE;
+        }
+
         std::copy(packet.begin(), packet.end(), buffer.begin());
         return static_cast<int>(packet.size());
     }
