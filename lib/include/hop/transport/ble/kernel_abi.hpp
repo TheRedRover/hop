@@ -1,6 +1,8 @@
 #ifndef HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_KERNEL_ABI_HPP
 #define HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_KERNEL_ABI_HPP
 
+#include "hop/transport/ble/address.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <sys/socket.h>
 
@@ -41,6 +43,26 @@ struct sockaddr_l2 {
     std::uint16_t l2_cid;
     std::uint8_t l2_bdaddr_type;
 };
+
+/** Convert an address to the kernel's byte order. */
+inline bdaddr_t to_kernel(const Address& address) {
+    bdaddr_t result{};
+    for (std::size_t i = 0; i < address.bytes.size(); ++i) {
+        result.b[i] = address.bytes[address.bytes.size() - 1 - i];
+    }
+
+    return result;
+}
+
+/** Convert a kernel address to the order in which it is written. */
+inline Address from_kernel(const bdaddr_t& address) {
+    Address result{};
+    for (std::size_t i = 0; i < result.bytes.size(); ++i) {
+        result.bytes[i] = address.b[result.bytes.size() - 1 - i];
+    }
+
+    return result;
+}
 
 } // namespace hop::transport::ble::kernel
 

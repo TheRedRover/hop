@@ -2,11 +2,9 @@
 #include "hop/transport/ble/kernel_abi.hpp"
 #include "hop/transport/ble/l2cap.hpp"
 #include <cerrno>
-#include <charconv>
 #include <cstddef>
 #include <endian.h>
 #include <fcntl.h>
-#include <optional>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -15,32 +13,6 @@ namespace hop::configurator {
 namespace {
 
 namespace kernel = hop::transport::ble::kernel;
-
-/** Parse AA:BB:CC:DD:EE:FF into a kernel address, least significant byte first. */
-std::optional<kernel::bdaddr_t> parse_address(std::string_view text) {
-    constexpr std::size_t BYTES = 6;
-    if (text.size() != BYTES * 3 - 1) {
-        return std::nullopt;
-    }
-
-    kernel::bdaddr_t address{};
-    for (std::size_t i = 0; i < BYTES; ++i) {
-        const char* first = text.data() + i * 3;
-        std::uint8_t value = 0;
-        const auto [end, error] = std::from_chars(first, first + 2, value, 16);
-        if (error != std::errc{} || end != first + 2) {
-            return std::nullopt;
-        }
-
-        if (i + 1 < BYTES && text[i * 3 + 2] != ':') {
-            return std::nullopt;
-        }
-
-        address.b[BYTES - 1 - i] = value;
-    }
-
-    return address;
-}
 
 /** Wait until the socket reports one of the events, or return -ETIMEDOUT. */
 int wait_for(int fd, short events, std::chrono::milliseconds timeout) {
@@ -59,14 +31,9 @@ int wait_for(int fd, short events, std::chrono::milliseconds timeout) {
 
 } // namespace
 
-std::unique_ptr<L2capTransport>
-L2capTransport::create(std::string_view address, std::chrono::milliseconds timeout, int& error) {
-    const auto device = parse_address(address);
-    if (!device) {
-        error = -EINVAL;
-        return nullptr;
-    }
-
+std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble::Address& address,
+                                                       std::chrono::milliseconds timeout,
+                                                       int& error) {
     const int fd =
         socket(AF_BLUETOOTH, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, kernel::BTPROTO_L2CAP);
     if (fd < 0) {
@@ -86,7 +53,7 @@ L2capTransport::create(std::string_view address, std::chrono::milliseconds timeo
     kernel::sockaddr_l2 remote{};
     remote.l2_family = AF_BLUETOOTH;
     remote.l2_psm = htole16(hop::transport::ble::L2CAP_PSM);
-    remote.l2_bdaddr = *device;
+    remote.l2_bdaddr = kernel::to_kernel(address);
     remote.l2_bdaddr_type = kernel::BDADDR_LE_PUBLIC;
 
     // Low security, so the kernel never starts pairing.

@@ -4,9 +4,7 @@
 #include "hop/log/log.hpp"
 #include "hop/transport/ble/kernel_abi.hpp"
 #include "hop/transport/ble/l2cap.hpp"
-#include <array>
 #include <cerrno>
-#include <cstdio>
 #include <endian.h>
 #include <string>
 #include <unistd.h>
@@ -15,14 +13,6 @@ namespace hop::daemon::ble {
 namespace {
 
 namespace kernel = hop::transport::ble::kernel;
-
-/** Format a device address as AA:BB:CC:DD:EE:FF. */
-std::string format_address(const kernel::bdaddr_t& address) {
-    std::array<char, 18> text{};
-    std::snprintf(text.data(), text.size(), "%02X:%02X:%02X:%02X:%02X:%02X", address.b[5],
-                  address.b[4], address.b[3], address.b[2], address.b[1], address.b[0]);
-    return text.data();
-}
 
 /** Create a non-blocking LE L2CAP socket without link security, bound to the HOP PSM. */
 int open_listening_socket() {
@@ -90,7 +80,8 @@ void Listener::on_incoming(int fd) {
         return;
     }
 
-    const std::string address = format_address(peer.l2_bdaddr);
+    const std::string address =
+        hop::transport::ble::format_address(kernel::from_kernel(peer.l2_bdaddr));
 
     if (m_connection && m_connection->is_open()) {
         log::message(LOG_INFO, "Rejected a second connection from ", address);

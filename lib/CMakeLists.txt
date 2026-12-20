@@ -2,6 +2,7 @@ include(zcbor.cmake)
 
 add_library(hop STATIC
     src/provisioning/message_codec.cpp
+    src/transport/ble/address.cpp
     src/transport/ble/local_name.cpp
 )
 target_include_directories(hop PUBLIC include)

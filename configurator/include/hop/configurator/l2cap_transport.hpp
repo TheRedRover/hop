@@ -2,9 +2,9 @@
 #define HOP_CONFIGURATOR_INCLUDE_HOP_CONFIGURATOR_L2CAP_TRANSPORT_HPP
 
 #include "hop/configurator/transport.hpp"
+#include "hop/transport/ble/address.hpp"
 #include <chrono>
 #include <memory>
-#include <string_view>
 
 namespace hop::configurator {
 
@@ -12,14 +12,13 @@ namespace hop::configurator {
 class L2capTransport final : public Transport {
   public:
     /**
-     * Connect to the HOP PSM of the device at an address such as B8:27:EB:D6:41:8F, waiting
-     * up to the timeout.
+     * Connect to the HOP PSM of the device at a public address, waiting up to the timeout.
      *
-     * @param error Set to -EINVAL for a malformed address, -ETIMEDOUT if the device does not
-     *              answer in time, or another negative errno.
+     * @param error Set to -ETIMEDOUT if the device does not answer in time, or to another
+     *              negative errno.
      */
     [[nodiscard]]
-    static std::unique_ptr<L2capTransport> create(std::string_view address,
+    static std::unique_ptr<L2capTransport> create(const hop::transport::ble::Address& address,
                                                   std::chrono::milliseconds timeout, int& error);
 
     /** Take ownership of a connected blocking packet socket. */

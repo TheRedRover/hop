@@ -78,13 +78,4 @@ TEST_F(L2capTransportTest, ReportsThatThePeerLeft) {
     EXPECT_EQ(transport->send_packet(buffer), -EPIPE);
 }
 
-TEST(L2capTransportCreate, RejectsAMalformedAddress) {
-    for (const auto* address :
-         {"", "B8:27:EB:D6:41", "B8:27:EB:D6:41:8G", "B8-27-EB-D6-41-8F", "B8:27:EB:D6:41:8F:00"}) {
-        int error = 0;
-        EXPECT_EQ(L2capTransport::create(address, 1s, error), nullptr) << address;
-        EXPECT_EQ(error, -EINVAL) << address;
-    }
-}
-
 } // namespace
