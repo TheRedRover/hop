@@ -121,9 +121,9 @@ but the accepted socket reports neither data nor a hangup. The dead connection
 then blocks every later configurator. `hopd` will close a connection that
 stays silent too long (see C).
 
-**Unverified:** `hopd` itself on the Pi. Fallback: one custom GATT service with a write characteristic and an
-indicate-and-read path. BlueZ long writes and long reads carry values up to
-512 bytes, which fits every TLS flight.
+**Unverified:** `hopd` itself on the Pi. Fallback: one custom GATT service
+with a write characteristic and an indicate-and-read path. BlueZ long writes
+and long reads carry values up to 512 bytes, which fits every TLS flight.
 
 ### D5. Device state model
 
