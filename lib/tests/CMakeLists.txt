@@ -1,6 +1,7 @@
 add_executable(hop_lib_tests
     device/device_id_test.cpp
     wifi/credentials_test.cpp
+    security/secret_test.cpp
     security/setup_secret_test.cpp
     protocol/version_test.cpp
     transport/ble/address_test.cpp

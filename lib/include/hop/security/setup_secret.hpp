@@ -2,12 +2,16 @@
 #define HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
 
 #include "hop/detail/validation.hpp"
+#include "hop/security/secret.hpp"
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace hop::security {
 
-inline constexpr std::size_t SETUP_SECRET_HEX_LENGTH = 64;
+/** The setup secret is the TLS pre-shared key that the device and the configurator share. */
+inline constexpr std::size_t SETUP_SECRET_LENGTH = 32;
+inline constexpr std::size_t SETUP_SECRET_HEX_LENGTH = SETUP_SECRET_LENGTH * 2;
 inline constexpr std::string_view SETUP_SECRET_ALPHABET = "0123456789abcdefABCDEF";
 
 /** Check for exactly 64 hexadecimal digits in either case. */
@@ -15,6 +19,10 @@ inline constexpr std::string_view SETUP_SECRET_ALPHABET = "0123456789abcdefABCDE
 constexpr bool is_valid_setup_secret_format(std::string_view secret) noexcept {
     return detail::matches_format(secret, SETUP_SECRET_HEX_LENGTH, SETUP_SECRET_ALPHABET);
 }
+
+/** Decode a setup secret from 64 hex digits, or return nullopt for any other text. */
+[[nodiscard]]
+std::optional<Secret> parse_setup_secret(std::string_view hex);
 
 } // namespace hop::security
 

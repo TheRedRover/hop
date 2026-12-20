@@ -10,6 +10,8 @@ pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd>=252)
 
 pkg_check_modules(Uuid REQUIRED IMPORTED_TARGET uuid)
 
+find_package(OpenSSL 3.0 REQUIRED)
+
 add_subdirectory(lib)
 add_subdirectory(configurator)
 
