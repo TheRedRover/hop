@@ -52,7 +52,7 @@ Connection::~Connection() {
 
 void Connection::send(hop::provisioning::Message reply) {
     if (!m_source || !m_authenticated) {
-        log::message(LOG_DEBUG, "Dropped a reply: the connection is closed");
+        log::message(LOG_DEBUG, "Dropped a reply: no authenticated connection");
         return;
     }
 
@@ -69,8 +69,10 @@ void Connection::send(hop::provisioning::Message reply) {
         return;
     }
 
-    if (m_tls->send(std::span(packet.data(), *size)) < 0) {
-        log::message(LOG_ERR, "Closed the connection: cannot send a reply");
+    const int result = m_tls->send(std::span(packet.data(), *size));
+    // When the packet itself cannot be sent, send_packet() has already logged and closed.
+    if (result < 0 && m_source) {
+        log::failure("Closed the connection: cannot encrypt a reply: ", result);
         close();
     }
 }

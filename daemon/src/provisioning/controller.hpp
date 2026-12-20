@@ -72,9 +72,9 @@ class Controller final : public RequestHandler {
     [[nodiscard]]
     bool accept_request_from(const std::weak_ptr<Session>& session);
 
-    /** Called by the Wi-Fi adapter when a Wi-Fi connection ends. */
-    void handle_wifi_finished(const wifi::ActivationId& activation,
-                              std::optional<hop::provisioning::ResultCode> failure);
+    /** The Wi-Fi adapter reports that a Wi-Fi connection ended. */
+    void on_wifi_finished(const wifi::ActivationId& activation,
+                          std::optional<hop::provisioning::ResultCode> failure);
 
     /**
      * Save and enter next_state, then run actions. If the save fails, run

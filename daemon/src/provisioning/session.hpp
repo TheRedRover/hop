@@ -10,7 +10,7 @@ class Session {
   public:
     virtual ~Session() = default;
 
-    /** Queue a reply for delivery on the daemon event loop. */
+    /** Send a reply to the configurator, or drop it if the session can no longer carry it. */
     virtual void send(hop::provisioning::Message reply) = 0;
 };
 

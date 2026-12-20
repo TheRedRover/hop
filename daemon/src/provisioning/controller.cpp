@@ -96,8 +96,8 @@ bool Controller::accept_request_from(const std::weak_ptr<Session>& session) {
     return true;
 }
 
-void Controller::handle_wifi_finished(const wifi::ActivationId& activation,
-                                      std::optional<hop::provisioning::ResultCode> failure) {
+void Controller::on_wifi_finished(const wifi::ActivationId& activation,
+                                  std::optional<hop::provisioning::ResultCode> failure) {
     log::message(LOG_DEBUG, "Event: Wi-Fi finished ",
                  std::to_string(activation.attempt_id) + ' ' +
                      std::string(failure ? to_string(*failure) : "success"));
@@ -197,7 +197,7 @@ void Controller::finish_with_failure(std::string_view reason) {
 
 wifi::Activation::Completion Controller::make_wifi_callback(const wifi::ActivationId& activation) {
     return [this, activation](std::optional<hop::provisioning::ResultCode> failure) {
-        handle_wifi_finished(activation, failure);
+        on_wifi_finished(activation, failure);
     };
 }
 

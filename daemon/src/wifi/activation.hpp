@@ -29,7 +29,7 @@ class Activation {
     /**
      * Create a profile with the activation's profile UUID and connect to the network.
      *
-     * @param credentials Settings the adapter owns and erases when it no longer needs them.
+     * @param credentials Settings the adapter takes over.
      * @return False if the request could not be sent. Its completion is then never invoked.
      */
     [[nodiscard]]
