@@ -29,10 +29,10 @@ constexpr auto CONNECT_TIMEOUT = 10s;
 constexpr auto REPLY_TIMEOUT = 90s;
 
 constexpr std::string_view SYNOPSIS =
-    "usage: hop-cli configure address attempt-id ssid wpa2|wpa3 < passphrase-file\n"
-    "       hop-cli get-result address attempt-id\n"
-    "       hop-cli acknowledge address attempt-id\n"
-    "       hop-cli -h\n";
+    "usage: hop-cli configure <address> <attempt-id> <ssid> wpa2|wpa3 < <passphrase-file>\n"
+    "       hop-cli get-result <address> <attempt-id>\n"
+    "       hop-cli acknowledge <address> <attempt-id>\n"
+    "       hop-cli -h | --help\n";
 
 constexpr std::string_view DESCRIPTION = R"(
 Set up Wi-Fi on a HOP device over Bluetooth LE.
@@ -43,11 +43,11 @@ Commands:
   acknowledge  Confirm a successful result, so the device closes setup.
 
 Operands:
-  address      Bluetooth address of the device, such as B8:27:EB:D6:41:8F.
-  attempt-id   Decimal attempt ID. Use a new one for every configure.
-  ssid         Network name, 1 to 32 bytes.
-  wpa2         WPA2/WPA3 Personal, passphrase of 8 to 63 printable ASCII characters.
-  wpa3         WPA3 Personal only, passphrase of printable ASCII characters.
+  <address>     Bluetooth address of the device, such as B8:27:EB:D6:41:8F.
+  <attempt-id>  Decimal attempt ID. Use a new one for every configure.
+  <ssid>        Network name, 1 to 32 bytes.
+  wpa2          WPA2/WPA3 Personal, passphrase of 8 to 63 printable ASCII characters.
+  wpa3          WPA3 Personal only, passphrase of printable ASCII characters.
 
 Input:
   configure reads the passphrase from the first line of standard input.
