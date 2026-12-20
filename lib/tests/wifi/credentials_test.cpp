@@ -56,6 +56,10 @@ TEST(WifiCredentials, ChecksWpa3Passphrase) {
     EXPECT_FALSE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{"", mode}}));
     EXPECT_TRUE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{"short", mode}}));
     EXPECT_TRUE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{std::string(64, 'z'), mode}}));
+    EXPECT_TRUE(hop::wifi::is_valid_credentials(
+        {"HOP", PersonalAuth{std::string(hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH, 'z'), mode}}));
+    EXPECT_FALSE(hop::wifi::is_valid_credentials(
+        {"HOP", PersonalAuth{std::string(hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH + 1, 'z'), mode}}));
     EXPECT_FALSE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{"bad\npass", mode}}));
 }
 

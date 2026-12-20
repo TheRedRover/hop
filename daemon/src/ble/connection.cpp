@@ -6,21 +6,12 @@
 #include "hop/security/secret.hpp"
 #include <array>
 #include <cerrno>
-#include <optional>
 #include <span>
 #include <sys/socket.h>
 #include <utility>
 #include <variant>
 
 namespace hop::daemon::ble {
-namespace {
-
-/** Fits every reply: the largest is a Result with a 64-bit attempt ID and error code. */
-constexpr std::size_t REPLY_CAPACITY = 64;
-/** Fits every request: the largest is a Configure with a long WPA3 passphrase. */
-constexpr std::size_t REQUEST_CAPACITY = 256;
-
-} // namespace
 
 std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::size_t mtu,
                                                const security::DeviceKey& key,
@@ -65,26 +56,14 @@ void Connection::send(hop::provisioning::Message reply) {
         return;
     }
 
-    std::array<std::uint8_t, REPLY_CAPACITY> packet{};
-    // Only these four types are replies. A request is never sent back.
-    const auto encode_reply = hop::detail::Overloaded{
-        [&packet](const hop::provisioning::Accepted& message) {
-            return hop::provisioning::encode(message, packet);
-        },
-        [&packet](const hop::provisioning::Progress& message) {
-            return hop::provisioning::encode(message, packet);
-        },
-        [&packet](const hop::provisioning::Result& message) {
-            return hop::provisioning::encode(message, packet);
-        },
-        [&packet](const hop::provisioning::Error& message) {
-            return hop::provisioning::encode(message, packet);
-        },
-        [](const auto&) -> std::optional<std::size_t> { return std::nullopt; },
-    };
+    // A request is never sent back.
+    if (!hop::provisioning::is_reply(reply)) {
+        log::message(LOG_ERR, "Dropped a message that is not a reply");
+        return;
+    }
 
-    const auto size = std::visit(encode_reply, reply);
-
+    std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> packet{};
+    const auto size = hop::provisioning::encode(reply, packet);
     if (!size) {
         log::message(LOG_ERR, "Cannot encode a reply");
         return;
@@ -149,7 +128,7 @@ void Connection::on_readable(int fd) {
 }
 
 void Connection::read_messages() {
-    std::array<std::uint8_t, REQUEST_CAPACITY> plaintext{};
+    std::array<std::uint8_t, hop::provisioning::MAX_REQUEST_SIZE> plaintext{};
     // A request may close the connection, so stop then.
     while (m_source) {
         const int length = m_tls->read(plaintext);

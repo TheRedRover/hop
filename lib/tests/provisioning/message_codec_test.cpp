@@ -6,6 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <limits>
+#include <string>
 #include <vector>
 
 namespace {
@@ -170,6 +172,77 @@ TEST(MessageCodec, OwnsCredentials) {
     const auto& credentials = std::get<Configure>(*decoded).credentials;
     EXPECT_EQ(credentials.ssid, "HOP");
     EXPECT_EQ(std::get<hop::wifi::PersonalAuth>(credentials.auth).passphrase, "testpass");
+}
+
+/** Every valid request fits the request buffer, however long its fields are. */
+TEST(MessageCodec, FitsTheLargestRequest) {
+    constexpr AttemptId LARGEST_ID = std::numeric_limits<AttemptId>::max();
+    const Configure request{
+        LARGEST_ID,
+        {std::string(hop::wifi::SSID_MAX_LENGTH, 'S'),
+         hop::wifi::PersonalAuth{std::string(hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH, 'p'),
+                                 hop::wifi::PersonalSecurity::Wpa3Only}}};
+
+    std::array<std::uint8_t, hop::provisioning::MAX_REQUEST_SIZE> output{};
+    EXPECT_TRUE(encode(Message(request), output));
+}
+
+/** The decoder enforces the passphrase lengths of both modes, not only the C++ checks. */
+TEST(MessageCodec, ChecksPassphraseLength) {
+    const auto with_passphrase = [](std::uint8_t mode, std::size_t length) {
+        auto bytes =
+            packet(MessageType::Configure, {0xA2, 0, 0x43, 'H', 'O', 'P', 1, 0xA2, 1, mode, 2});
+        // CBOR puts a text length below 24 into the header byte, and a longer one after it.
+        const auto size = static_cast<std::uint8_t>(length);
+        if (length < 24) {
+            bytes.push_back(0x60 + size);
+        } else {
+            bytes.insert(bytes.end(), {0x78, size});
+        }
+
+        bytes.insert(bytes.end(), length, 'p');
+        return bytes;
+    };
+
+    EXPECT_FALSE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MIN_LENGTH - 1)));
+    EXPECT_TRUE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MIN_LENGTH)));
+    EXPECT_TRUE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MAX_LENGTH)));
+    EXPECT_FALSE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MAX_LENGTH + 1)));
+    EXPECT_TRUE(decode(with_passphrase(2, hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH)));
+    EXPECT_FALSE(decode(with_passphrase(2, hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH + 1)));
+}
+
+/** Every reply fits the reply buffer, even with the largest attempt ID and code. */
+TEST(MessageCodec, FitsTheLargestReply) {
+    constexpr AttemptId LARGEST_ID = std::numeric_limits<AttemptId>::max();
+    constexpr auto LARGEST_CODE = std::numeric_limits<std::uint64_t>::max();
+    const std::array<Message, 4> replies{
+        Accepted{LARGEST_ID},
+        Progress{LARGEST_ID, static_cast<hop::provisioning::ProgressStage>(LARGEST_CODE)},
+        Result{LARGEST_ID, static_cast<hop::provisioning::ResultCode>(LARGEST_CODE)},
+        Error{LARGEST_ID, static_cast<hop::provisioning::ErrorCode>(LARGEST_CODE)},
+    };
+
+    for (const Message& reply : replies) {
+        std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> output{};
+        EXPECT_TRUE(encode(reply, output));
+    }
+}
+
+/** The configurator sends only requests, and the device only replies. */
+TEST(MessageCodec, TellsRequestsFromReplies) {
+    using hop::provisioning::is_reply;
+    using hop::provisioning::is_request;
+
+    for (const Message& request : {Message(GetResult{1}), Message(Acknowledge{1})}) {
+        EXPECT_TRUE(is_request(request));
+        EXPECT_FALSE(is_reply(request));
+    }
+
+    for (const Message& reply : {Message(Accepted{1}), Message(Error{1, {}})}) {
+        EXPECT_TRUE(is_reply(reply));
+        EXPECT_FALSE(is_request(reply));
+    }
 }
 
 } // namespace

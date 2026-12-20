@@ -13,6 +13,8 @@ namespace hop::wifi {
 inline constexpr std::size_t SSID_MAX_LENGTH = 32;
 inline constexpr std::size_t WPA2_PASSPHRASE_MIN_LENGTH = 8;
 inline constexpr std::size_t WPA2_PASSPHRASE_MAX_LENGTH = 63;
+/** SAE itself has no limit. HOP sets one so that every Configure fits MAX_REQUEST_SIZE. */
+inline constexpr std::size_t WPA3_PASSPHRASE_MAX_LENGTH = 128;
 
 /** Select compatible mode or require WPA3. */
 enum class PersonalSecurity { Wpa2Wpa3, Wpa3Only };
@@ -57,7 +59,8 @@ constexpr bool is_valid_wpa2_passphrase(std::string_view passphrase) noexcept {
 /** Apply HOP's printable ASCII policy for WPA3-only networks. */
 [[nodiscard]]
 constexpr bool is_valid_wpa3_passphrase(std::string_view passphrase) noexcept {
-    return !passphrase.empty() && detail::is_printable_ascii(passphrase);
+    return !passphrase.empty() && passphrase.size() <= WPA3_PASSPHRASE_MAX_LENGTH &&
+           detail::is_printable_ascii(passphrase);
 }
 
 /** Select the passphrase rules for the requested security mode. */

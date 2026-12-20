@@ -14,6 +14,11 @@
 
 namespace hop::provisioning {
 
+/** Fits every request: the largest is a Configure with the longest SSID and WPA3 passphrase. */
+inline constexpr std::size_t MAX_REQUEST_SIZE = 256;
+/** Fits every reply: the largest is a Result with a 64-bit attempt ID and error code. */
+inline constexpr std::size_t MAX_REPLY_SIZE = 64;
+
 /** Apply the supplied Wi-Fi settings. */
 struct Configure {
     AttemptId attempt_id;
@@ -76,6 +81,14 @@ struct Error {
 /** An owning message independent of the input buffer. */
 using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, Acknowledge, Error>;
 
+/** Check whether the configurator sends this message to the device. */
+[[nodiscard]]
+bool is_request(const Message& message) noexcept;
+
+/** Check whether the device sends this message to the configurator. */
+[[nodiscard]]
+bool is_reply(const Message& message) noexcept;
+
 /**
  * Decode exactly one provisioning message that matches the wire schema.
  *
@@ -84,6 +97,15 @@ using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, A
  */
 [[nodiscard]]
 std::optional<Message> decode(std::span<const std::uint8_t> input);
+
+/**
+ * Encode any message with the matching overload below.
+ *
+ * @param output Destination buffer. Discard its contents on failure.
+ * @return The byte count on success, or std::nullopt on failure.
+ */
+[[nodiscard]]
+std::optional<std::size_t> encode(const Message& message, std::span<std::uint8_t> output);
 
 /**
  * Encode a configuration request after validating its network settings.

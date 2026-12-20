@@ -40,8 +40,9 @@ matching C runtime alongside the codec in `build/lib/generated/`. Python runs on
 the build host only. To select a specific tool, use `-DZCBOR_EXECUTABLE=/path/to/zcbor`.
 
 Keep the schema within the zcbor 0.9.3 subset. Use inline headers and named
-map alternatives. CDDL checks WPA2-compatible passphrase length. The
-daemon checks printable ASCII and rejects empty WPA3 passphrases
+map alternatives. zcbor checks `.size` only where a type is defined, so give
+each length limit its own type, as `ssid` and the passphrases do. The decoder
+then checks SSID and passphrase lengths, and the daemon checks printable ASCII
 before accepting an attempt. The encoder validates the settings before sending.
 
 ## Planned completion and retry behaviour

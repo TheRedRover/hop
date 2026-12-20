@@ -44,10 +44,10 @@ static std::string copy_string(zcbor_string value) {
  */
 static wifi::PersonalAuth copy_personal_auth(const personal_auth_r& auth) {
     if (auth.personal_auth_choice == choice::SAE) {
-        return {copy_string(auth.sae_m.passphrase_m), wifi::PersonalSecurity::Wpa3Only};
+        return {copy_string(auth.sae_m.wpa3_passphrase_m), wifi::PersonalSecurity::Wpa3Only};
     }
 
-    return {copy_string(auth.compatible_m.passphrase_m), wifi::PersonalSecurity::Wpa2Wpa3};
+    return {copy_string(auth.compatible_m.wpa2_passphrase_m), wifi::PersonalSecurity::Wpa2Wpa3};
 }
 
 /**
@@ -154,6 +154,22 @@ static std::optional<std::size_t> write_message(const ZcborMessage& message,
  */
 static zcbor_string borrow_string(const std::string& value) {
     return {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()};
+}
+
+bool is_request(const Message& message) noexcept {
+    return std::holds_alternative<Configure>(message) ||
+           std::holds_alternative<GetResult>(message) ||
+           std::holds_alternative<Acknowledge>(message);
+}
+
+bool is_reply(const Message& message) noexcept {
+    return std::holds_alternative<Accepted>(message) || std::holds_alternative<Progress>(message) ||
+           std::holds_alternative<Result>(message) || std::holds_alternative<Error>(message);
+}
+
+std::optional<std::size_t> encode(const Message& message, std::span<std::uint8_t> output) {
+    return std::visit([output](const auto& alternative) { return encode(alternative, output); },
+                      message);
 }
 
 std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8_t> output) {

@@ -61,7 +61,7 @@ Operands:
   <attempt-id>   Decimal attempt ID. Use a new one for every configure.
   <ssid>         Network name, 1 to 32 bytes.
   wpa2           WPA2/WPA3 Personal, passphrase of 8 to 63 printable ASCII characters.
-  wpa3           WPA3 Personal only, passphrase of printable ASCII characters.
+  wpa3           WPA3 Personal only, passphrase of 1 to 128 printable ASCII characters.
 
 Input:
   configure reads the passphrase from the first line of standard input.

@@ -49,9 +49,11 @@ error-body = {0: error-code}
 
 ; C++ requires nonempty printable ASCII passphrases in both modes.
 personal-auth = compatible / sae
-passphrase = tstr
-compatible = {1: 1, 2: passphrase .size (8..63)}  ; WPA2/WPA3 Personal
-sae = {1: 2, 2: passphrase}                      ; WPA3 only
+; zcbor checks .size only where a type is defined, as for ssid.
+wpa2-passphrase = tstr .size (8..63)
+wpa3-passphrase = tstr .size (1..128)
+compatible = {1: 1, 2: wpa2-passphrase}  ; WPA2/WPA3 Personal
+sae = {1: 2, 2: wpa3-passphrase}         ; WPA3 only
 
 ; Synthetic Configure with attempt ID 42:
 ; {0: {0: 1, 1: 1, 2: 42}, 1: {0: h'484F50', 1: {1: 1, 2: "testpass"}}}
