@@ -1,0 +1,206 @@
+#include "hop/security/tls_session.hpp"
+#include <cerrno>
+#include <climits>
+#include <openssl/bio.h>
+#include <openssl/ssl.h>
+
+namespace hop::security {
+namespace {
+
+/** TLS_AES_128_GCM_SHA256, the only cipher suite the session allows. */
+constexpr unsigned char CIPHER_ID[] = {0x13, 0x01};
+
+/** Frees a BIO that no SSL object owns yet. */
+struct BioFree {
+    void operator()(BIO* bio) const noexcept {
+        BIO_free(bio);
+    }
+};
+
+/** Frees an SSL_SESSION that has not been handed to OpenSSL yet. */
+struct SessionFree {
+    void operator()(SSL_SESSION* session) const noexcept {
+        SSL_SESSION_free(session);
+    }
+};
+
+using BioPtr = std::unique_ptr<BIO, BioFree>;
+using SessionPtr = std::unique_ptr<SSL_SESSION, SessionFree>;
+
+/** A memory BIO that reports "try again" rather than end of file when it is empty. */
+BioPtr new_memory_bio() {
+    BioPtr bio(BIO_new(BIO_s_mem()));
+    if (bio) {
+        BIO_set_mem_eof_return(bio.get(), -1);
+    }
+
+    return bio;
+}
+
+/** Build the resumption-style session that carries the external PSK. */
+SessionPtr new_psk_session(SSL* ssl, std::span<const std::uint8_t> psk) {
+    const SSL_CIPHER* cipher = SSL_CIPHER_find(ssl, CIPHER_ID);
+    SessionPtr session(SSL_SESSION_new());
+    if (!cipher || !session ||
+        SSL_SESSION_set1_master_key(session.get(), psk.data(), psk.size()) != 1 ||
+        SSL_SESSION_set_cipher(session.get(), cipher) != 1 ||
+        SSL_SESSION_set_protocol_version(session.get(), TLS1_3_VERSION) != 1) {
+        return nullptr;
+    }
+
+    return session;
+}
+
+} // namespace
+
+std::unique_ptr<TlsSession> TlsSession::create(TlsRole role, std::string_view device_id,
+                                               const Secret& psk, int& error) {
+    std::unique_ptr<TlsSession> session(new TlsSession(device_id, psk));
+    const bool client = role == TlsRole::Client;
+
+    session->m_context.reset(SSL_CTX_new(client ? TLS_client_method() : TLS_server_method()));
+    SSL_CTX* context = session->m_context.get();
+    // TLS 1.3 only, one cipher suite, no tickets and so no resumption or 0-RTT. Without
+    // SSL_OP_ALLOW_NO_DHE_KEX, OpenSSL accepts the PSK only together with (EC)DHE.
+    if (!context || SSL_CTX_set_min_proto_version(context, TLS1_3_VERSION) != 1 ||
+        SSL_CTX_set_max_proto_version(context, TLS1_3_VERSION) != 1 ||
+        SSL_CTX_set_ciphersuites(context, "TLS_AES_128_GCM_SHA256") != 1 ||
+        SSL_CTX_set_num_tickets(context, 0) != 1) {
+        error = -ENOMEM;
+        return nullptr;
+    }
+
+    SSL_CTX_set_options(context, SSL_OP_NO_TICKET);
+    if (client) {
+        SSL_CTX_set_psk_use_session_callback(context, on_client_psk);
+    } else {
+        SSL_CTX_set_psk_find_session_callback(context, on_server_psk);
+    }
+
+    session->m_ssl.reset(SSL_new(context));
+    BioPtr incoming = new_memory_bio();
+    BioPtr outgoing = new_memory_bio();
+    if (!session->m_ssl || !incoming || !outgoing) {
+        error = -ENOMEM;
+        return nullptr;
+    }
+
+    SSL* ssl = session->m_ssl.get();
+    // SSL_set_bio takes ownership of both BIOs.
+    SSL_set_bio(ssl, incoming.release(), outgoing.release());
+    SSL_set_app_data(ssl, session.get());
+    if (client) {
+        SSL_set_connect_state(ssl);
+    } else {
+        SSL_set_accept_state(ssl);
+    }
+
+    error = 0;
+    return session;
+}
+
+TlsSession::TlsSession(std::string_view device_id, const Secret& psk)
+    : m_device_id(device_id), m_psk(psk.bytes().size()) {
+    std::copy(psk.bytes().begin(), psk.bytes().end(), m_psk.bytes().begin());
+}
+
+void TlsSession::ContextFree::operator()(SSL_CTX* context) const noexcept {
+    SSL_CTX_free(context);
+}
+
+void TlsSession::SslFree::operator()(SSL* ssl) const noexcept {
+    // This also frees the BIOs and wipes the session keys.
+    SSL_free(ssl);
+}
+
+void TlsSession::receive(std::span<const std::uint8_t> bytes) {
+    BIO_write(SSL_get_rbio(m_ssl.get()), bytes.data(), static_cast<int>(bytes.size()));
+}
+
+int TlsSession::handshake() {
+    const int result = SSL_do_handshake(m_ssl.get());
+    if (result == 1) {
+        return 1;
+    }
+
+    if (SSL_get_error(m_ssl.get(), result) == SSL_ERROR_WANT_READ) {
+        return 0;
+    }
+
+    return -EPROTO;
+}
+
+std::vector<std::uint8_t> TlsSession::take_outgoing() {
+    BIO* outgoing = SSL_get_wbio(m_ssl.get());
+    std::vector<std::uint8_t> bytes(BIO_ctrl_pending(outgoing));
+    if (!bytes.empty()) {
+        BIO_read(outgoing, bytes.data(), static_cast<int>(bytes.size()));
+    }
+
+    return bytes;
+}
+
+int TlsSession::write(std::span<const std::uint8_t> message) {
+    if (!SSL_is_init_finished(m_ssl.get()) || message.size() > INT_MAX) {
+        return -EPROTO;
+    }
+
+    // A memory BIO never blocks, so the whole message goes into one record.
+    const int written = SSL_write(m_ssl.get(), message.data(), static_cast<int>(message.size()));
+    return written == static_cast<int>(message.size()) ? 0 : -EPROTO;
+}
+
+int TlsSession::read(std::span<std::uint8_t> buffer) {
+    const int length = SSL_read(m_ssl.get(), buffer.data(), static_cast<int>(buffer.size()));
+    if (length > 0) {
+        // SSL_read returns at most one record. Bytes left in it mean the message was cut.
+        return SSL_pending(m_ssl.get()) > 0 ? -EMSGSIZE : length;
+    }
+
+    switch (SSL_get_error(m_ssl.get(), length)) {
+        case SSL_ERROR_WANT_READ:
+            return 0;
+        case SSL_ERROR_ZERO_RETURN:
+            return -ECONNRESET;
+        default:
+            return -EPROTO;
+    }
+}
+
+bool TlsSession::has_forward_secrecy() const {
+    return SSL_is_init_finished(m_ssl.get()) && SSL_get_negotiated_group(m_ssl.get()) != 0;
+}
+
+int TlsSession::on_client_psk(SSL* ssl, const EVP_MD* digest, const unsigned char** identity,
+                              std::size_t* identity_length, SSL_SESSION** session) {
+    const auto* self = static_cast<const TlsSession*>(SSL_get_app_data(ssl));
+    const SSL_CIPHER* cipher = SSL_CIPHER_find(ssl, CIPHER_ID);
+    *session = nullptr;
+    // After a HelloRetryRequest OpenSSL asks again with the digest it settled on.
+    if (!cipher || (digest && digest != SSL_CIPHER_get_handshake_digest(cipher))) {
+        return 1;
+    }
+
+    // OpenSSL takes ownership of the session.
+    *session = new_psk_session(ssl, self->m_psk.bytes()).release();
+    *identity = reinterpret_cast<const unsigned char*>(self->m_device_id.data());
+    *identity_length = self->m_device_id.size();
+    return *session ? 1 : 0;
+}
+
+int TlsSession::on_server_psk(SSL* ssl, const unsigned char* identity, std::size_t identity_length,
+                              SSL_SESSION** session) {
+    const auto* self = static_cast<const TlsSession*>(SSL_get_app_data(ssl));
+    const std::string_view offered(reinterpret_cast<const char*>(identity), identity_length);
+    *session = nullptr;
+    // Another device ID gets no PSK, and without a certificate the handshake then fails.
+    if (offered != self->m_device_id) {
+        return 1;
+    }
+
+    // OpenSSL takes ownership of the session.
+    *session = new_psk_session(ssl, self->m_psk.bytes()).release();
+    return *session ? 1 : 0;
+}
+
+} // namespace hop::security

@@ -3,6 +3,7 @@ add_executable(hop_lib_tests
     wifi/credentials_test.cpp
     security/secret_test.cpp
     security/setup_secret_test.cpp
+    security/tls_session_test.cpp
     protocol/version_test.cpp
     transport/ble/address_test.cpp
     transport/ble/local_name_test.cpp
