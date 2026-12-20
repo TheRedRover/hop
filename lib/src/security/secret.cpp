@@ -4,6 +4,10 @@
 
 namespace hop::security {
 
+void wipe_memory(void* data, std::size_t size) noexcept {
+    OPENSSL_cleanse(data, size);
+}
+
 Secret::Secret(std::size_t size) : m_data(std::make_unique<std::uint8_t[]>(size)), m_size(size) {}
 
 Secret::~Secret() {
@@ -34,7 +38,7 @@ std::span<const std::uint8_t> Secret::bytes() const noexcept {
 
 void Secret::release() noexcept {
     if (m_data) {
-        OPENSSL_cleanse(m_data.get(), m_size);
+        wipe_memory(m_data.get(), m_size);
     }
 
     m_data.reset();

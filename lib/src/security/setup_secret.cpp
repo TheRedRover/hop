@@ -3,7 +3,6 @@
 #include <cerrno>
 #include <charconv>
 #include <fcntl.h>
-#include <openssl/crypto.h>
 #include <unistd.h>
 
 namespace hop::security {
@@ -41,7 +40,7 @@ std::optional<Secret> read_setup_secret(const char* path, int& error) {
     line = line.substr(0, line.find_first_of("\r\n"));
 
     auto secret = parse_setup_secret(line);
-    OPENSSL_cleanse(text.data(), text.size());
+    wipe_memory(text.data(), text.size());
     if (!secret && error == 0) {
         error = -EINVAL;
     }

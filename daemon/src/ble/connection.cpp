@@ -3,11 +3,11 @@
 #include "event/callback.hpp"
 #include "hop/detail/overloaded.hpp"
 #include "hop/log/log.hpp"
+#include "hop/security/secret.hpp"
 #include <array>
 #include <cerrno>
 #include <optional>
 #include <span>
-#include <string.h>
 #include <sys/socket.h>
 #include <utility>
 #include <variant>
@@ -160,7 +160,7 @@ void Connection::read_messages() {
         const auto size = static_cast<std::size_t>(length);
         auto message = hop::provisioning::decode(std::span(plaintext.data(), size));
         // The message may hold a Wi-Fi password.
-        explicit_bzero(plaintext.data(), size);
+        security::wipe_memory(plaintext.data(), size);
 
         if (!message) {
             log::message(LOG_WARNING, "Closed the connection: the record is not a valid message");

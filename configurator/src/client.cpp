@@ -1,10 +1,10 @@
 #include "hop/configurator/client.hpp"
 #include "hop/detail/overloaded.hpp"
+#include "hop/security/secret.hpp"
 #include <array>
 #include <cerrno>
 #include <cstdint>
 #include <span>
-#include <string.h>
 #include <utility>
 #include <variant>
 
@@ -52,7 +52,7 @@ int Client::send(const provisioning::Message& request) {
     }
 
     // The packet may hold a Wi-Fi password.
-    explicit_bzero(packet.data(), packet.size());
+    security::wipe_memory(packet.data(), packet.size());
     return error;
 }
 

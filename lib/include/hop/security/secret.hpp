@@ -8,6 +8,9 @@
 
 namespace hop::security {
 
+/** Overwrite memory that held a secret, in a way the compiler cannot optimise away. */
+void wipe_memory(void* data, std::size_t size) noexcept;
+
 /**
  * Sensitive bytes, such as a key, that are wiped with OPENSSL_cleanse when released.
  *

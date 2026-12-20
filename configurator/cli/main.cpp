@@ -9,13 +9,13 @@
 #include "hop/detail/overloaded.hpp"
 #include "hop/device/device_id.hpp"
 #include "hop/security/device_key.hpp"
+#include "hop/security/secret.hpp"
 #include "hop/security/setup_secret.hpp"
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
-#include <string.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
 
     error = client.send(request);
     auto& sent = std::get<hop::wifi::PersonalAuth>(request.credentials.auth).passphrase;
-    explicit_bzero(sent.data(), sent.size());
+    hop::security::wipe_memory(sent.data(), sent.size());
     if (error < 0) {
         return fail("cannot send Configure", error);
     }
