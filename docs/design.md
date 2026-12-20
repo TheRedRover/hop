@@ -185,15 +185,45 @@ when `Configured` is not acknowledged within a recovery window.
   environment variables or logs.
 - Create an in-memory candidate profile bound to the Wi-Fi interface, with a
   UUID that the daemon owns.
-- Report success only when the active connection is activated on the intended
-  interface, with the requested SSID and a usable IPv4 address.
+- Report success only when the device reaches `ACTIVATED` with our profile.
+  The profile sets `ipv4.may-fail` to false, so activation implies an IPv4
+  address.
 - Write the profile to disk before saving `configured`. Delete the candidate on
-  failure and keep the previous working profile.
+  failure and keep the previous working profile. Report a failure only after
+  NetworkManager has confirmed the delete, so no candidate is left behind once
+  the failure is reported.
 - Map device state reasons to result codes. Use `AssociationFailed` when the
-  cause is ambiguous. Bound every wait with a timeout.
+  cause is ambiguous. Bound every attempt with a 60 s timeout.
 - Recovery after a restart looks the saved profile UUID up in NetworkManager.
   A missing profile means `Interrupted`. A profile that is still activating is
   awaited within the same timeout.
+
+A wrong password does not fail the device. Without a secret agent,
+NetworkManager moves to `NEED_AUTH` ("asking for new secrets") after about
+25 s and stays there. `NEED_AUTH` also appears for a few milliseconds at the
+start of every attempt, while NetworkManager loads the stored secret. So the
+adapter reports `AuthenticationFailed` when `NEED_AUTH` lasts longer than 2 s.
+The rule also holds when recovery finds the attempt already in that state.
+A missing network fails the device with `SSID_NOT_FOUND`, which maps to
+`NetworkNotFound`.
+
+**Known limitation:** a radio authentication timeout also ends in `NEED_AUTH`,
+so it is reported as `AuthenticationFailed`. The 25 s delay before a wrong
+password is reported could shrink by watching wpa_supplicant's own D-Bus
+signals, at the cost of a second dependency.
+
+**Verified (Raspberry Pi 3B+, Trixie, NetworkManager 1.52, WPA3-SAE on
+2.4 GHz):** `scripts/pi-wifi-scenarios.sh` passed all seven scenarios in three
+runs in a row: success, a crash while connecting and after connecting, a
+profile lost to a reboot, a wrong password with and without a crash, and a
+missing network. A correct password connects in 2-6 s. A wrong password is
+reported in 25-38 s. No candidate profile was left behind. Tests against a
+fake NetworkManager over a private D-Bus connection cover the same paths.
+
+**Hardware note:** with the stock 1.4 GHz clock and the network on a 5 GHz DFS
+channel, the Pi reported undervoltage, timed out on authentication and once
+reset itself. Limiting the CPU to 1 GHz and the access point to 2.4 GHz made
+the runs stable.
 
 ### D7. Daemon process and fatal errors
 
