@@ -12,8 +12,12 @@ using hop::configurator::Transport;
 using hop::provisioning::Accepted;
 using hop::provisioning::Acknowledge;
 using hop::provisioning::Configure;
+using hop::provisioning::Error;
+using hop::provisioning::ErrorCode;
 using hop::provisioning::GetResult;
 using hop::provisioning::Message;
+using hop::provisioning::Progress;
+using hop::provisioning::ProgressStage;
 using hop::provisioning::Result;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
@@ -58,10 +62,10 @@ class FakeTransport final : public Transport {
     int send_error = 0;
 };
 
-/** Encode a reply the way the device would. */
-template <typename Reply> Packet encode_reply(Reply reply) {
+/** Encode a packet from the device, including deliberately invalid directions. */
+template <typename T> Packet encode_packet(const T& message) {
     std::array<std::uint8_t, 64> buffer{};
-    const auto size = hop::provisioning::encode(reply, buffer);
+    const auto size = hop::provisioning::encode(message, buffer);
     return Packet(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(size.value()));
 }
 
@@ -96,9 +100,10 @@ TEST_F(ClientTest, SendsEachRequestAsOnePacket) {
 }
 
 TEST_F(ClientTest, RejectsRepliesForAnotherAttempt) {
-    transport->incoming.push_back(encode_reply(Accepted{41}));
-    transport->incoming.push_back(encode_reply(Result{41, std::nullopt}));
-    for (int i = 0; i < 2; ++i) {
+    for (const auto& packet : {encode_packet(Accepted{41}), encode_packet(Result{41, std::nullopt}),
+                               encode_packet(Progress{41, ProgressStage::Connecting}),
+                               encode_packet(Error{41, ErrorCode::UnknownAttempt})}) {
+        transport->incoming.push_back(packet);
         int error = 0;
         EXPECT_FALSE(client->receive(42, 1s, error));
         EXPECT_EQ(error, -EBADMSG);
@@ -120,8 +125,8 @@ TEST_F(ClientTest, ReportsTheTransportError) {
 }
 
 TEST_F(ClientTest, ReceivesRepliesInOrder) {
-    transport->incoming.push_back(encode_reply(Accepted{42}));
-    transport->incoming.push_back(encode_reply(Result{42, std::nullopt}));
+    transport->incoming.push_back(encode_packet(Accepted{42}));
+    transport->incoming.push_back(encode_packet(Result{42, std::nullopt}));
 
     int error = 1;
     EXPECT_EQ(client->receive(42, 1s, error), hop::provisioning::Reply{Accepted{42}});
@@ -144,15 +149,14 @@ TEST_F(ClientTest, RejectsMalformedPacket) {
     EXPECT_EQ(error, -EBADMSG);
 }
 
-TEST_F(ClientTest, RejectsARequestFromTheDevice) {
-    std::array<std::uint8_t, 64> buffer{};
-    const auto size = hop::provisioning::encode(GetResult{42}, buffer);
-    transport->incoming.emplace_back(buffer.begin(),
-                                     buffer.begin() + static_cast<std::ptrdiff_t>(size.value()));
-
-    int error = 0;
-    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
-    EXPECT_EQ(error, -EBADMSG);
+TEST_F(ClientTest, RejectsEveryRequestFromTheDevice) {
+    for (const auto& packet : {encode_packet(GetResult{42}), encode_packet(Acknowledge{42}),
+                               encode_packet(make_configure())}) {
+        transport->incoming.push_back(packet);
+        int error = 0;
+        EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
+        EXPECT_EQ(error, -EBADMSG);
+    }
 }
 
 TEST_F(ClientTest, ReportsAnOversizedPacket) {
