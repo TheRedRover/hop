@@ -32,6 +32,11 @@ add_executable(hopd daemon/src/main.cpp)
 target_compile_features(hopd PRIVATE cxx_std_20)
 target_link_libraries(hopd PRIVATE hop_daemon PkgConfig::Systemd)
 
+# Drives the Wi-Fi adapter on a real device; see scripts/pi-wifi-scenarios.sh.
+add_executable(hop-wifi-check daemon/tools/wifi_check.cpp)
+target_compile_features(hop-wifi-check PRIVATE cxx_std_20)
+target_link_libraries(hop-wifi-check PRIVATE hop_daemon PkgConfig::Systemd PkgConfig::Uuid)
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
