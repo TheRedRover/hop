@@ -97,19 +97,22 @@ class NetworkManager final : public Activation {
     std::string m_device;
     Timeouts m_timeouts;
 
-    /** The completion of the running connection; empty when none runs. */
-    Completion m_completion;
-    /** Set while find_outcome_async() waits for the lookup. */
-    LookupFailure m_lookup_failed;
-    /** Object path of the profile created for the running connection. */
-    std::string m_profile;
-    /** The failure to report once the profile is deleted. */
-    hop::provisioning::ResultCode m_failure = hop::provisioning::ResultCode::AssociationFailed;
-    event::BusSlot m_call;
-    event::BusSlot m_state_match;
-    event::Source m_timer;
-    /** Runs while the device asks for secrets; see on_secrets_timeout(). */
-    event::Source m_secrets_timer;
+    /** Only Connecting consumes device state changes. */
+    enum class Phase { Activating, Recovering, Connecting, Saving, Deleting };
+
+    /** All registrations expire together before notifying the caller. */
+    struct Operation {
+        Phase phase;
+        Completion completion;
+        LookupFailure lookup_failed;
+        std::string profile;
+        hop::provisioning::ResultCode failure = hop::provisioning::ResultCode::AssociationFailed;
+        event::BusSlot call;
+        event::BusSlot state_match;
+        event::Source timer;
+        event::Source secrets_timer;
+    };
+    std::optional<Operation> m_operation;
 };
 
 } // namespace hop::daemon::wifi

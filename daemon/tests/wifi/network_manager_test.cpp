@@ -335,6 +335,15 @@ class NetworkManagerTest : public ::testing::Test {
     std::unique_ptr<NetworkManager> adapter;
     int create_error = 0;
 
+    /** Dispatch bus events until the request finishes or the deadline passes. */
+    template <typename Predicate> bool wait_until(Predicate done) {
+        const auto deadline = std::chrono::steady_clock::now() + 1s;
+        while (!done() && std::chrono::steady_clock::now() < deadline) {
+            sd_event_run(m_event, 10'000);
+        }
+        return done();
+    }
+
   private:
     /** Make the request and run the loop until the completion arrives or a second passes. */
     template <typename Request> Outcome run(Request request) {
@@ -356,10 +365,7 @@ class NetworkManagerTest : public ::testing::Test {
         returned = true;
         EXPECT_TRUE(sent);
 
-        const auto deadline = std::chrono::steady_clock::now() + 1s;
-        while (!outcome.reported && std::chrono::steady_clock::now() < deadline) {
-            sd_event_run(m_event, 10'000);
-        }
+        EXPECT_TRUE(wait_until([&] { return outcome.reported; }));
 
         return outcome;
     }
@@ -370,6 +376,18 @@ class NetworkManagerTest : public ::testing::Test {
 };
 
 } // namespace
+
+TEST_F(NetworkManagerTest, ASecondRequestCannotCancelAPendingLookup) {
+    create();
+    ASSERT_NE(adapter, nullptr);
+    bool interrupted = false;
+    ASSERT_TRUE(adapter->find_outcome_async(
+        ACTIVATION, [&](auto code) { interrupted = code == ResultCode::Interrupted; },
+        [] { ADD_FAILURE(); }));
+    EXPECT_FALSE(adapter->find_outcome_async(
+        ACTIVATION, [](auto) { ADD_FAILURE(); }, [] { ADD_FAILURE(); }));
+    EXPECT_TRUE(wait_until([&] { return interrupted; }));
+}
 
 TEST_F(NetworkManagerTest, RejectsAmbiguousDevicesWithoutTouchingTheActiveProfile) {
     fake->second_wifi = true;
