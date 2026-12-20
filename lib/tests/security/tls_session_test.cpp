@@ -1,5 +1,5 @@
 #include "hop/security/tls_session.hpp"
-#include "hop/security/setup_secret.hpp"
+#include "test_support.hpp"
 #include <array>
 #include <cerrno>
 #include <gtest/gtest.h>
@@ -10,48 +10,18 @@
 #include <openssl/x509.h>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace {
 
 using hop::security::DeviceKey;
-using hop::security::parse_setup_secret;
 using hop::security::TlsRole;
 using hop::security::TlsSession;
-
-using Packet = std::vector<std::uint8_t>;
-
-constexpr std::string_view DEVICE_ID = "A7F3B291";
-constexpr std::string_view SECRET_HEX =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-/** The same secret with the last bit flipped. */
-constexpr std::string_view OTHER_SECRET_HEX =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1e";
-
-/** Collects the packets a session sends. */
-class Outbox final : public hop::transport::PacketSink {
-  public:
-    int send_packet(std::span<const std::uint8_t> packet) override {
-        packets.emplace_back(packet.begin(), packet.end());
-        return 0;
-    }
-
-    /** Hand every collected packet to the other session. */
-    void deliver_to(TlsSession& peer) {
-        for (const Packet& packet : packets) {
-            peer.receive(packet);
-        }
-
-        packets.clear();
-    }
-
-    std::vector<Packet> packets;
-};
-
-DeviceKey make_key(std::string_view device_id = DEVICE_ID,
-                   std::string_view secret_hex = SECRET_HEX) {
-    return DeviceKey{std::string(device_id), std::move(*parse_setup_secret(secret_hex))};
-}
+using hop::test::bytes_of;
+using hop::test::DEVICE_ID;
+using hop::test::make_key;
+using hop::test::OTHER_SECRET_HEX;
+using hop::test::Outbox;
+using hop::test::Packet;
 
 std::unique_ptr<TlsSession> make_session(TlsRole role, Outbox& outbox,
                                          const DeviceKey& key = make_key()) {
@@ -59,10 +29,6 @@ std::unique_ptr<TlsSession> make_session(TlsRole role, Outbox& outbox,
     auto session = TlsSession::create(role, key, outbox, error);
     EXPECT_NE(session, nullptr) << error;
     return session;
-}
-
-std::span<const std::uint8_t> bytes_of(std::string_view text) {
-    return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
 /** A TLS 1.3 server that knows no PSK and proves itself with a self-signed certificate. */

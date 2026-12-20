@@ -1,3 +1,8 @@
+# Helpers that the libhop, configurator and daemon tests share.
+add_library(hop_test_support INTERFACE)
+target_include_directories(hop_test_support INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/support)
+target_link_libraries(hop_test_support INTERFACE hop)
+
 add_executable(hop_lib_tests
     device/device_id_test.cpp
     wifi/credentials_test.cpp
@@ -12,7 +17,8 @@ add_executable(hop_lib_tests
     log/log_test.cpp
 )
 target_link_libraries(hop_lib_tests
-    PRIVATE hop hop_cbor hop_log OpenSSL::SSL OpenSSL::Crypto GTest::gtest_main)
+    PRIVATE hop hop_cbor hop_log hop_test_support OpenSSL::SSL OpenSSL::Crypto
+            GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
 

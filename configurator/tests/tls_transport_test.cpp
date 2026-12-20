@@ -1,10 +1,9 @@
 #include "hop/configurator/tls_transport.hpp"
 #include "hop/configurator/client.hpp"
-#include "hop/security/setup_secret.hpp"
+#include "test_support.hpp"
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <deque>
 #include <functional>
 #include <gtest/gtest.h>
 #include <string>
@@ -19,21 +18,13 @@ using hop::configurator::Transport;
 using hop::security::DeviceKey;
 using hop::security::TlsRole;
 using hop::security::TlsSession;
+using hop::test::bytes_of;
+using hop::test::DEVICE_ID;
+using hop::test::make_key;
+using hop::test::OTHER_SECRET_HEX;
+using hop::test::Outbox;
+using hop::test::Packet;
 using namespace std::chrono_literals;
-
-using Packet = std::vector<std::uint8_t>;
-
-constexpr std::string_view DEVICE_ID = "A7F3B291";
-constexpr std::string_view SECRET_HEX =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-constexpr std::string_view OTHER_SECRET_HEX =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1e";
-
-DeviceKey make_key(std::string_view device_id = DEVICE_ID,
-                   std::string_view secret_hex = SECRET_HEX) {
-    return DeviceKey{std::string(device_id),
-                     std::move(*hop::security::parse_setup_secret(secret_hex))};
-}
 
 /** Plays the device: a TLS server that answers each message with respond(). */
 class FakeDevice final : public Transport {
@@ -83,24 +74,10 @@ class FakeDevice final : public Transport {
         }
     }
 
-    /** Queues what the device sends until the client receives it. */
-    class Queue final : public hop::transport::PacketSink {
-      public:
-        int send_packet(std::span<const std::uint8_t> packet) override {
-            packets.emplace_back(packet.begin(), packet.end());
-            return 0;
-        }
-
-        std::deque<Packet> packets;
-    };
-
-    Queue m_to_client;
+    /** Holds what the device sends until the client receives it. */
+    Outbox m_to_client;
     std::unique_ptr<TlsSession> m_session;
 };
-
-std::span<const std::uint8_t> bytes_of(std::string_view text) {
-    return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
 
 /** Connect over a fake device and keep a pointer to it for inspection. */
 std::unique_ptr<TlsTransport> connect(std::unique_ptr<FakeDevice> device, FakeDevice*& view,

@@ -1,12 +1,11 @@
 #include "ble/connection.hpp"
-#include "hop/security/setup_secret.hpp"
+#include "test_support.hpp"
 #include <array>
 #include <cerrno>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <vector>
@@ -26,6 +25,9 @@ using hop::provisioning::Result;
 using hop::security::DeviceKey;
 using hop::security::TlsRole;
 using hop::security::TlsSession;
+using hop::test::DEVICE_ID;
+using hop::test::make_key;
+using hop::test::OTHER_SECRET_HEX;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
@@ -33,18 +35,6 @@ using std::chrono::milliseconds;
 
 /** The default LE MTU on Linux. */
 constexpr std::size_t MTU = 672;
-constexpr std::string_view DEVICE_ID = "A7F3B291";
-constexpr std::string_view SECRET_HEX =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-/** The same secret with the last bit flipped. */
-constexpr std::string_view OTHER_SECRET_HEX =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1e";
-
-DeviceKey make_key(std::string_view secret_hex = SECRET_HEX) {
-    return DeviceKey{std::string(DEVICE_ID),
-                     std::move(*hop::security::parse_setup_secret(secret_hex))};
-}
-
 /** Records requests and answers each Configure with Accepted. */
 class FakeHandler final : public RequestHandler {
   public:
@@ -255,7 +245,7 @@ TEST_F(ConnectionTest, PassesEachRecordAsOneRequest) {
 }
 
 TEST_F(ConnectionTest, ClosesForAnotherSecret) {
-    client = make_client(make_key(OTHER_SECRET_HEX));
+    client = make_client(make_key(DEVICE_ID, OTHER_SECRET_HEX));
 
     EXPECT_LT(handshake(), 0);
     EXPECT_FALSE(connection->is_open());
