@@ -126,3 +126,14 @@ TEST(ProfileSettings, SelectsKeyManagement) {
                   .at("key-mgmt"),
               "sae");
 }
+
+/** D-Bus strings take only UTF-8 without zero bytes, but an SSID may hold any bytes. */
+TEST(ProfileSettings, NamesTheProfileByUuidForAnSsidThatIsNotText) {
+    for (const std::string ssid : {std::string("caf\xE9"), std::string("a\0b", 3)}) {
+        const Settings settings =
+            build({ssid, PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)});
+
+        EXPECT_EQ(settings.at("connection").at("id"), "HOP 12345678-9abc-def0-1234-56789abcdef0");
+        EXPECT_EQ(settings.at("802-11-wireless").at("ssid"), ssid);
+    }
+}

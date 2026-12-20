@@ -1,5 +1,7 @@
 #include "wifi/profile_settings.hpp"
+#include "hop/detail/validation.hpp"
 #include <array>
+#include <string>
 #include <uuid/uuid.h>
 
 namespace hop::daemon::wifi {
@@ -72,6 +74,18 @@ int append_wireless(sd_bus_message* message, const std::string& ssid) {
     return result;
 }
 
+/**
+ * Name the profile after the SSID when it is printable ASCII. A D-Bus string must be UTF-8
+ * without zero bytes, but an SSID may hold any bytes, so any other SSID gets a name from the UUID.
+ */
+std::string profile_name(const std::string& ssid, const char* uuid_text) {
+    if (hop::detail::is_printable_ascii(ssid)) {
+        return ssid;
+    }
+
+    return std::string("HOP ") + uuid_text;
+}
+
 } // namespace
 
 int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCredentials& credentials,
@@ -85,6 +99,7 @@ int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCreden
 
     std::array<char, 37> uuid_text{};
     uuid_unparse_lower(uuid.data(), uuid_text.data());
+    const std::string name = profile_name(credentials.ssid, uuid_text.data());
 
     result = sd_bus_message_open_container(message, 'a', "{sa{sv}}");
     if (result < 0) {
@@ -95,7 +110,7 @@ int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCreden
     result = sd_bus_message_append(message, "{sa{sv}}", "connection", 3, //
                                    "type", "s", "802-11-wireless",       //
                                    "uuid", "s", uuid_text.data(),        //
-                                   "id", "s", credentials.ssid.c_str());
+                                   "id", "s", name.c_str());
     if (result < 0) {
         return result;
     }
