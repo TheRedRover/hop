@@ -146,13 +146,13 @@ void Controller::run_actions(const Actions& actions, std::weak_ptr<Session> reci
                            }
                        },
                        [&](const StartWifi& start) { start_wifi(start.activation, credentials); },
-                       [&](const FindWifiOutcome& find) { recover_wifi(find.activation); },
+                       [&](const FindWifiOutcome& find) { recover_wifi(find); },
                        [&](const FinishWithSuccess&) {
                            m_setup_running = false;
                            m_service.finish_with_success();
                        },
                        [&](const FinishWithFailure&) {
-                           finish_with_failure("Stopped: the Wi-Fi outcome cannot be saved");
+                           finish_with_failure("Stopped: the Wi-Fi outcome needs recovery");
                        },
                    },
                    action);
@@ -167,15 +167,15 @@ void Controller::start_wifi(wifi::ActivationId activation,
     }
 
     auto settings = std::exchange(credentials, std::nullopt);
-    if (!m_wifi->start_async(activation, std::move(*settings), make_wifi_callback(activation))) {
+    if (!m_wifi->start_async(activation, std::move(*settings), make_wifi_callbacks(activation))) {
         finish_with_failure("Cannot send the Wi-Fi request");
     }
 }
 
-void Controller::recover_wifi(wifi::ActivationId activation) {
-    const auto failed = [this] { finish_with_failure("Cannot find the Wi-Fi outcome"); };
-    if (!m_wifi->find_outcome_async(activation, make_wifi_callback(activation), failed)) {
-        failed();
+void Controller::recover_wifi(const FindWifiOutcome& find) {
+    if (!m_wifi->find_outcome_async(find.activation, make_wifi_callbacks(find.activation),
+                                    find.cleanup)) {
+        finish_with_failure("Cannot find the Wi-Fi outcome");
     }
 }
 
@@ -185,9 +185,14 @@ void Controller::finish_with_failure(std::string_view reason) {
     m_service.finish_with_failure();
 }
 
-wifi::Activation::Completion Controller::make_wifi_callback(const wifi::ActivationId& activation) {
-    return [this, activation](std::optional<hop::provisioning::ResultCode> failure) {
-        on_wifi_finished(activation, failure);
+wifi::Activation::Callbacks Controller::make_wifi_callbacks(const wifi::ActivationId& activation) {
+    return {
+        [this, activation](auto failure) { on_wifi_finished(activation, failure); },
+        [this, activation](auto cleanup) {
+            if (m_setup_running) {
+                apply_transition(m_machine.on_wifi_unresolved(activation, cleanup), {});
+            }
+        },
     };
 }
 

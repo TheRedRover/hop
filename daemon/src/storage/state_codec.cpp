@@ -13,14 +13,15 @@ inline constexpr std::string_view FORMAT_VERSION = "HOP1";
 inline constexpr std::string_view PHASE_IDLE = "idle";
 inline constexpr std::string_view PHASE_FAILED = "failed";
 inline constexpr std::string_view PHASE_STARTING = "starting";
+inline constexpr std::string_view PHASE_CLEANUP = "cleanup";
 inline constexpr std::string_view PHASE_CONFIGURED = "configured";
 inline constexpr std::string_view PHASE_COMPLETED = "completed";
 
 /** Text length of a UUID without its terminating null. */
 inline constexpr std::size_t UUID_TEXT_LENGTH = UUID_STR_LEN - 1;
 
-/** The version, the phase and at most two values. */
-inline constexpr std::size_t MAX_FIELDS = 4;
+/** The version, the phase and at most three values. */
+inline constexpr std::size_t MAX_FIELDS = 5;
 
 /** Append space-separated fields to a fixed buffer and remember any overflow. */
 class RecordWriter {
@@ -161,9 +162,12 @@ std::optional<std::size_t> encode(RecordBuffer& buffer, const provisioning::Stat
                        record.add(static_cast<std::uint64_t>(failed.code));
                    },
                    [&](const provisioning::StartingState& starting) {
-                       record.add(PHASE_STARTING);
+                       record.add(starting.cleanup ? PHASE_CLEANUP : PHASE_STARTING);
                        record.add(starting.activation.attempt_id);
                        record.add(starting.activation.profile_uuid);
+                       if (starting.cleanup) {
+                           record.add(static_cast<std::uint64_t>(*starting.cleanup));
+                       }
                    },
                    [&](const provisioning::ConfiguredState& configured) {
                        record.add(PHASE_CONFIGURED);
@@ -223,12 +227,20 @@ std::optional<provisioning::State> decode(std::string_view record) noexcept {
         return provisioning::FailedState{*id, hop::provisioning::ResultCode{*code}};
     }
 
-    if (phase == PHASE_STARTING && values.size() == 2) {
+    if ((phase == PHASE_STARTING && values.size() == 2) ||
+        (phase == PHASE_CLEANUP && values.size() == 3)) {
         const auto uuid = parse_uuid(values[1]);
         if (!uuid) {
             return std::nullopt;
         }
 
+        if (phase == PHASE_CLEANUP) {
+            const auto code = parse_number(values[2]);
+            if (!code) {
+                return std::nullopt;
+            }
+            return provisioning::StartingState{{*id, *uuid}, hop::provisioning::ResultCode{*code}};
+        }
         return provisioning::StartingState{{*id, *uuid}};
     }
 

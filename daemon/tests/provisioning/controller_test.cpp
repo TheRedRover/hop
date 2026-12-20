@@ -67,7 +67,7 @@ class FakeWifi final : public Activation {
     explicit FakeWifi(Log& log) : m_log(log) {}
 
     bool start_async(ActivationId activation, WifiCredentials credentials,
-                     Completion completion) override {
+                     Callbacks callbacks) override {
         if (fail_next_start) {
             fail_next_start = false;
             m_log.push_back("start wifi failed");
@@ -77,12 +77,12 @@ class FakeWifi final : public Activation {
         m_log.push_back("start wifi");
         started.push_back(activation);
         received.push_back(std::move(credentials));
-        completions.push_back(std::move(completion));
+        requests.push_back(std::move(callbacks));
         return true;
     }
 
-    bool find_outcome_async(ActivationId activation, Completion completion,
-                            LookupFailure on_lookup_failed) override {
+    bool find_outcome_async(ActivationId activation, Callbacks callbacks,
+                            std::optional<ResultCode> cleanup) override {
         if (fail_next_find) {
             fail_next_find = false;
             m_log.push_back("find wifi outcome failed");
@@ -91,16 +91,16 @@ class FakeWifi final : public Activation {
 
         m_log.push_back("find wifi outcome");
         outcome_queries.push_back(activation);
-        completions.push_back(std::move(completion));
-        lookup_failures.push_back(std::move(on_lookup_failed));
+        requests.push_back(std::move(callbacks));
+        pending_cleanup = cleanup;
         return true;
     }
 
     std::vector<ActivationId> started;
     std::vector<ActivationId> outcome_queries;
     std::vector<WifiCredentials> received;
-    std::vector<Completion> completions;
-    std::vector<LookupFailure> lookup_failures;
+    std::vector<Callbacks> requests;
+    std::optional<ResultCode> pending_cleanup;
     bool fail_next_start = false;
     bool fail_next_find = false;
 
@@ -197,7 +197,7 @@ TEST_F(ControllerTest, FindsOutcomeOfInterruptedWifi) {
     EXPECT_EQ(wifi->outcome_queries, (std::vector<ActivationId>{{42, PROFILE_A}}));
 
     controller->handle_get_result({42}, session);
-    wifi->completions.at(0)(ResultCode::Interrupted);
+    wifi->requests.at(0).complete(ResultCode::Interrupted);
     EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Interrupted})});
     EXPECT_EQ(session->replies, (std::vector<Reply>{Progress{42, ProgressStage::Connecting},
                                                     Result{42, ResultCode::Interrupted}}));
@@ -271,10 +271,26 @@ TEST_F(ControllerTest, FinishesWhenWifiLookupFails) {
     create(StartingState{{42, PROFILE_A}});
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
 
-    wifi->lookup_failures.at(0)();
+    wifi->requests.at(0).unresolved(std::nullopt);
 
     EXPECT_EQ(log, (Log{"find wifi outcome", "finish with failure"}));
     EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
+}
+
+TEST_F(ControllerTest, RecoversPendingCleanupBeforePublishingFailure) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    controller->handle_configure(configure(42), session);
+    log.clear();
+    wifi->requests.at(0).unresolved(ResultCode::Timeout);
+    EXPECT_EQ(log, (Log{"save", "finish with failure"}));
+    EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}, ResultCode::Timeout})});
+
+    create(store->saved);
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    EXPECT_EQ(wifi->pending_cleanup, ResultCode::Timeout);
+    EXPECT_EQ(wifi->outcome_queries, (std::vector<ActivationId>{{42, PROFILE_A}}));
+    wifi->requests.at(0).complete(ResultCode::Timeout);
+    EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Timeout})});
 }
 
 TEST_F(ControllerTest, ReportsUnsentAttemptAfterRestart) {
@@ -286,7 +302,7 @@ TEST_F(ControllerTest, ReportsUnsentAttemptAfterRestart) {
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     EXPECT_EQ(wifi->outcome_queries, (std::vector<ActivationId>{{42, PROFILE_A}}));
 
-    wifi->completions.at(0)(ResultCode::Interrupted);
+    wifi->requests.at(0).complete(ResultCode::Interrupted);
     EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Interrupted})});
 }
 
@@ -306,7 +322,7 @@ TEST_F(ControllerTest, SavesResultBeforeReporting) {
     controller->handle_configure(configure(42), session);
     log.clear();
 
-    wifi->completions.at(0)(std::nullopt);
+    wifi->requests.at(0).complete(std::nullopt);
     EXPECT_EQ(log, (Log{"save", "reply"}));
     EXPECT_EQ(store->saved, State{ConfiguredState{42}});
     EXPECT_EQ(session->replies.back(), Reply{(Result{42, std::nullopt})});
@@ -320,7 +336,7 @@ TEST_F(ControllerTest, DeliversResultToCurrentSession) {
 
     auto reconnected = std::make_shared<FakeSession>(log);
     controller->handle_get_result({42}, reconnected);
-    wifi->completions.at(0)(ResultCode::AuthenticationFailed);
+    wifi->requests.at(0).complete(ResultCode::AuthenticationFailed);
     EXPECT_EQ(reconnected->replies,
               (std::vector<Reply>{Progress{42, ProgressStage::Connecting},
                                   Result{42, ResultCode::AuthenticationFailed}}));
@@ -333,7 +349,7 @@ TEST_F(ControllerTest, RejectedRequestsCannotRedirectTheOutcome) {
     controller->handle_get_result({99}, other);
     controller->handle_configure(configure(99), other);
     controller->handle_acknowledge({99}, other);
-    wifi->completions.at(0)(std::nullopt);
+    wifi->requests.at(0).complete(std::nullopt);
     EXPECT_EQ(other->replies, (std::vector<Reply>{Error{99, ErrorCode::UnknownAttempt},
                                                   Error{99, ErrorCode::AttemptActive}}));
     EXPECT_EQ(session->replies.back(), Reply(Result{42, std::nullopt}));
@@ -345,7 +361,7 @@ TEST_F(ControllerTest, UnrelatedQueryAfterDisconnectGetsOnlyItsOwnError) {
     session.reset();
     auto other = std::make_shared<FakeSession>(log);
     controller->handle_get_result({99}, other);
-    wifi->completions.at(0)(std::nullopt);
+    wifi->requests.at(0).complete(std::nullopt);
     EXPECT_EQ(other->replies, (std::vector<Reply>{Error{99, ErrorCode::UnknownAttempt}}));
     EXPECT_EQ(store->saved, State{ConfiguredState{42}});
 }
@@ -355,7 +371,7 @@ TEST_F(ControllerTest, SavesResultWithoutConnectedSession) {
     controller->handle_configure(configure(42), session);
     session.reset();
 
-    wifi->completions.at(0)(ResultCode::NetworkNotFound);
+    wifi->requests.at(0).complete(ResultCode::NetworkNotFound);
     EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::NetworkNotFound})});
 }
 
@@ -366,7 +382,7 @@ TEST_F(ControllerTest, FinishesWhenResultCannotBeSaved) {
     log.clear();
 
     store->fail_next_save = true;
-    wifi->completions.at(0)(std::nullopt);
+    wifi->requests.at(0).complete(std::nullopt);
     EXPECT_EQ(log, (Log{"save failed", "finish with failure"}));
 
     controller->handle_get_result({42}, session);
@@ -376,12 +392,12 @@ TEST_F(ControllerTest, FinishesWhenResultCannotBeSaved) {
 TEST_F(ControllerTest, IgnoresCompletionOfEarlierAttempt) {
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(41), session);
-    wifi->completions.at(0)(ResultCode::AuthenticationFailed);
+    wifi->requests.at(0).complete(ResultCode::AuthenticationFailed);
     controller->handle_configure(configure(42), session);
     log.clear();
 
     // A duplicate callback from the first Wi-Fi connection must not finish the second one.
-    wifi->completions.at(0)(std::nullopt);
+    wifi->requests.at(0).complete(std::nullopt);
     EXPECT_TRUE(log.empty());
     EXPECT_EQ(store->saved, (State{StartingState{{42, PROFILE_B}}}));
 }

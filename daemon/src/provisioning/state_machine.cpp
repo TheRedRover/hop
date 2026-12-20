@@ -73,15 +73,6 @@ Transition close_setup(AttemptId id) {
     };
 }
 
-/**
- * Boot in Starting: ask the adapter how the interrupted Wi-Fi connection ended. The state
- * stays; the answer arrives later through on_wifi_finished(). Credentials are never stored,
- * so the connection cannot be started again.
- */
-Actions find_outcome(const wifi::ActivationId& activation) {
-    return {FindWifiOutcome{activation}};
-}
-
 // -----------------------------------------------------------------------------
 // Answers that keep the state
 // -----------------------------------------------------------------------------
@@ -123,7 +114,7 @@ void StateMachine::enter(State saved) noexcept {
 
 Actions StateMachine::on_startup() const {
     if (const auto* starting = std::get_if<StartingState>(&m_state)) {
-        return find_outcome(starting->activation);
+        return {FindWifiOutcome{starting->activation, starting->cleanup}};
     }
 
     return {};
@@ -214,6 +205,18 @@ Transition StateMachine::on_wifi_finished(const wifi::ActivationId& activation,
     }
 
     return record_outcome(activation.attempt_id, failure);
+}
+
+Transition StateMachine::on_wifi_unresolved(const wifi::ActivationId& activation,
+                                            std::optional<ResultCode> cleanup) const {
+    const auto* starting = std::get_if<StartingState>(&m_state);
+    if (!starting || starting->activation != activation) {
+        return ignore();
+    }
+    if (!cleanup || starting->cleanup) {
+        return {std::nullopt, {FinishWithFailure{}}, {}};
+    }
+    return {StartingState{activation, cleanup}, {FinishWithFailure{}}, {FinishWithFailure{}}};
 }
 
 } // namespace hop::daemon::provisioning

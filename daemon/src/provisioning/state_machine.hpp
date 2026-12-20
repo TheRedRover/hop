@@ -34,6 +34,7 @@ struct StartWifi {
 /** Ask the adapter how a Wi-Fi connection interrupted by a daemon restart ended. */
 struct FindWifiOutcome {
     wifi::ActivationId activation;
+    std::optional<hop::provisioning::ResultCode> cleanup = {};
 
     bool operator==(const FindWifiOutcome&) const = default;
 };
@@ -117,6 +118,11 @@ class StateMachine {
     [[nodiscard]]
     Transition on_wifi_finished(const wifi::ActivationId& activation,
                                 std::optional<hop::provisioning::ResultCode> failure) const;
+
+    /** Retain the UUID for a later deletion when the adapter cannot confirm removal. */
+    [[nodiscard]]
+    Transition on_wifi_unresolved(const wifi::ActivationId& activation,
+                                  std::optional<hop::provisioning::ResultCode> cleanup) const;
 
     /** Switch to a state the controller has just saved. */
     void enter(State saved) noexcept;

@@ -57,6 +57,7 @@ class FakeNetworkManager {
     bool has_wifi = true;
     bool second_wifi = false;
     bool reject_activation = false;
+    bool deny_delete = false;
     /** States sent right after AddAndActivateConnection2 is answered. */
     std::vector<StateChange> states_after_activation;
     /** What find_outcome_async() sees: whether our profile exists and what the device is doing. */
@@ -191,6 +192,9 @@ class FakeNetworkManager {
         }
 
         if (member == "Delete" && path == PROFILE) {
+            if (fake->deny_delete) {
+                return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+            }
             fake->deleted = true;
             fake->profile_exists = false;
             return sd_bus_reply_method_return(call, "");
@@ -284,6 +288,7 @@ struct Outcome {
     bool reported_from_inside_the_call = false;
     /** The lookup failure was invoked instead of the completion. */
     bool lookup_failed = false;
+    std::optional<ResultCode> cleanup;
     bool profile_deleted_first = false;
 };
 
@@ -318,16 +323,16 @@ class NetworkManagerTest : public ::testing::Test {
     }
 
     Outcome start_and_wait() {
-        return run([this](auto completion, auto) {
+        return run([this](auto callbacks) {
             return adapter->start_async(
                 ACTIVATION, {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
-                std::move(completion));
+                std::move(callbacks));
         });
     }
 
-    Outcome find_outcome_and_wait() {
-        return run([this](auto completion, auto on_lookup_failed) {
-            return adapter->find_outcome_async(ACTIVATION, completion, on_lookup_failed);
+    Outcome find_outcome_and_wait(std::optional<ResultCode> cleanup = {}) {
+        return run([this, cleanup](auto callbacks) {
+            return adapter->find_outcome_async(ACTIVATION, std::move(callbacks), cleanup);
         });
     }
 
@@ -350,18 +355,19 @@ class NetworkManagerTest : public ::testing::Test {
         Outcome outcome;
         bool returned = false;
 
-        const bool sent = request(
-            [&](std::optional<ResultCode> failure) {
-                outcome.reported = true;
-                outcome.failure = failure;
-                outcome.reported_from_inside_the_call = !returned;
-                outcome.profile_deleted_first = fake->deleted;
-            },
-            [&] {
-                outcome.reported = true;
-                outcome.lookup_failed = true;
-                outcome.reported_from_inside_the_call = !returned;
-            });
+        const bool sent =
+            request(NetworkManager::Callbacks{[&](std::optional<ResultCode> failure) {
+                                                  outcome.reported = true;
+                                                  outcome.failure = failure;
+                                                  outcome.reported_from_inside_the_call = !returned;
+                                                  outcome.profile_deleted_first = fake->deleted;
+                                              },
+                                              [&](auto cleanup) {
+                                                  outcome.cleanup = cleanup;
+                                                  outcome.reported = true;
+                                                  outcome.lookup_failed = true;
+                                                  outcome.reported_from_inside_the_call = !returned;
+                                              }});
         returned = true;
         EXPECT_TRUE(sent);
 
@@ -382,10 +388,10 @@ TEST_F(NetworkManagerTest, ASecondRequestCannotCancelAPendingLookup) {
     ASSERT_NE(adapter, nullptr);
     bool interrupted = false;
     ASSERT_TRUE(adapter->find_outcome_async(
-        ACTIVATION, [&](auto code) { interrupted = code == ResultCode::Interrupted; },
-        [] { ADD_FAILURE(); }));
+        ACTIVATION, {[&](auto code) { interrupted = code == ResultCode::Interrupted; },
+                     [](auto) { ADD_FAILURE(); }}));
     EXPECT_FALSE(adapter->find_outcome_async(
-        ACTIVATION, [](auto) { ADD_FAILURE(); }, [] { ADD_FAILURE(); }));
+        ACTIVATION, {[](auto) { ADD_FAILURE(); }, [](auto) { ADD_FAILURE(); }}));
     EXPECT_TRUE(wait_until([&] { return interrupted; }));
 }
 
@@ -493,6 +499,37 @@ TEST_F(NetworkManagerTest, ReportsMissingProfileAsInterrupted) {
 
     EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
     EXPECT_FALSE(outcome.reported_from_inside_the_call);
+}
+
+TEST_F(NetworkManagerTest, DeniedDeletionRetainsTheFailureForRecovery) {
+    fake->deny_delete = true;
+    fake->states_after_activation = {
+        {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
+    create();
+    const auto outcome = start_and_wait();
+    fake->stop();
+    EXPECT_TRUE(outcome.lookup_failed);
+    EXPECT_EQ(outcome.cleanup, ResultCode::NetworkNotFound);
+    EXPECT_TRUE(fake->profile_exists);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, PendingDeletionNeverPromotesAnActiveCandidate) {
+    fake->profile_exists = true;
+    fake->active_profile = PROFILE;
+    fake->device_state = NM_DEVICE_STATE_ACTIVATED;
+    create();
+    const auto outcome = find_outcome_and_wait(ResultCode::Timeout);
+    EXPECT_EQ(outcome.failure, ResultCode::Timeout);
+    EXPECT_TRUE(outcome.profile_deleted_first);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, MissingCandidateCompletesPendingDeletion) {
+    create();
+    const auto outcome = find_outcome_and_wait(ResultCode::Timeout);
+    EXPECT_EQ(outcome.failure, ResultCode::Timeout);
+    EXPECT_FALSE(fake->deleted);
 }
 
 TEST_F(NetworkManagerTest, ReportsFailedLookupInsteadOfOutcome) {

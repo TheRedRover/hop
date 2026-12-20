@@ -13,16 +13,19 @@ namespace hop::daemon::wifi {
  * Connect to a Wi-Fi network and report the outcome asynchronously.
  *
  * Both calls only send a request to NetworkManager. The outcome arrives later on the daemon
- * event loop: the completion of each sent request is invoked once, never before start_async() or
- * find_outcome_async() returns. Destroying the adapter cancels pending completions.
+ * event loop: a terminal callback for each sent request is invoked once, never before start_async()
+ * or find_outcome_async() returns. Destroying the adapter cancels pending completions.
  */
 class Activation {
   public:
     /** Receives std::nullopt on success or the failure reason. */
     using Completion = std::function<void(std::optional<hop::provisioning::ResultCode> failure)>;
 
-    /** Called instead of the completion when the outcome cannot be found. */
-    using LookupFailure = std::function<void()>;
+    /** Exactly one terminal callback runs. An unresolved deletion retains its failure code. */
+    struct Callbacks {
+        Completion complete;
+        std::function<void(std::optional<hop::provisioning::ResultCode> cleanup)> unresolved;
+    };
 
     virtual ~Activation() = default;
 
@@ -34,7 +37,7 @@ class Activation {
      */
     [[nodiscard]]
     virtual bool start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
-                             Completion completion) = 0;
+                             Callbacks callbacks) = 0;
 
     /**
      * Report the outcome of a connection that a daemon restart interrupted, waiting for it if
@@ -43,13 +46,12 @@ class Activation {
      * A missing profile means the connection never started or did not survive a reboot, and
      * the outcome is Interrupted.
      *
-     * @param on_lookup_failed Invoked instead of the completion when NetworkManager cannot
-     * tell how the connection ended.
+     * @param cleanup If present, only remove this candidate and report the saved failure.
      * @return False if the lookup could not be sent. Neither callback is then invoked.
      */
     [[nodiscard]]
-    virtual bool find_outcome_async(ActivationId activation, Completion completion,
-                                    LookupFailure on_lookup_failed) = 0;
+    virtual bool find_outcome_async(ActivationId activation, Callbacks callbacks,
+                                    std::optional<hop::provisioning::ResultCode> cleanup = {}) = 0;
 };
 
 } // namespace hop::daemon::wifi

@@ -139,7 +139,7 @@ NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device,
     : m_bus(bus), m_event(event), m_device(std::move(device)), m_timeouts(timeouts) {}
 
 bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
-                                 Completion completion) {
+                                 Callbacks callbacks) {
     if (m_operation) {
         return false;
     }
@@ -187,12 +187,12 @@ bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredent
         return false;
     }
 
-    m_operation->completion = std::move(completion);
+    m_operation->callbacks = std::move(callbacks);
     return true;
 }
 
-bool NetworkManager::find_outcome_async(ActivationId activation, Completion completion,
-                                        LookupFailure on_lookup_failed) {
+bool NetworkManager::find_outcome_async(ActivationId activation, Callbacks callbacks,
+                                        std::optional<ResultCode> cleanup) {
     if (m_operation) {
         return false;
     }
@@ -210,8 +210,8 @@ bool NetworkManager::find_outcome_async(ActivationId activation, Completion comp
         return false;
     }
 
-    m_operation->completion = std::move(completion);
-    m_operation->lookup_failed = std::move(on_lookup_failed);
+    m_operation->callbacks = std::move(callbacks);
+    m_operation->cleanup = cleanup;
     return true;
 }
 
@@ -222,12 +222,12 @@ void NetworkManager::on_profile_found(sd_bus_message* reply) {
         if (sd_bus_error_has_name(error, INVALID_CONNECTION_ERROR.data())) {
             // A profile kept in memory does not survive a reboot.
             log::message(LOG_INFO, "The interrupted Wi-Fi profile is gone");
-            release_and_report(ResultCode::Interrupted);
+            release_and_report(m_operation->cleanup.value_or(ResultCode::Interrupted));
             return;
         }
 
         log_error("Cannot look up the Wi-Fi profile: ", error);
-        report_lookup_failure();
+        report_unresolved();
         return;
     }
 
@@ -239,11 +239,15 @@ void NetworkManager::check_device(sd_bus_message* reply) {
     int result = sd_bus_message_read(reply, "o", &profile);
     if (result < 0) {
         log::failure("Cannot read the Wi-Fi profile path: ", result);
-        report_lookup_failure();
+        report_unresolved();
         return;
     }
 
     m_operation->profile = profile;
+    if (m_operation->cleanup) {
+        fail_async(*m_operation->cleanup);
+        return;
+    }
 
     // The reads below block, which is acceptable once at startup and keeps the logic linear.
     // Subscribe before reading the state, so no later change is missed.
@@ -270,7 +274,7 @@ void NetworkManager::check_device(sd_bus_message* reply) {
 
     if (result < 0) {
         log::failure("Cannot read the Wi-Fi device state: ", result);
-        report_lookup_failure();
+        report_unresolved();
         return;
     }
 
@@ -303,10 +307,11 @@ void NetworkManager::check_device(sd_bus_message* reply) {
     }
 }
 
-void NetworkManager::report_lookup_failure() {
-    auto failed = std::move(m_operation->lookup_failed);
+void NetworkManager::report_unresolved() {
+    const auto cleanup = m_operation->cleanup;
+    auto unresolved = std::move(m_operation->callbacks.unresolved);
     m_operation.reset();
-    failed();
+    unresolved(cleanup);
 }
 
 void NetworkManager::on_activation_started(sd_bus_message* reply) {
@@ -314,7 +319,12 @@ void NetworkManager::on_activation_started(sd_bus_message* reply) {
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         log_error("NetworkManager rejected the Wi-Fi connection: ", error);
-        release_and_report(ResultCode::AssociationFailed);
+        if (sd_bus_error_has_name(error, SD_BUS_ERROR_NO_REPLY) ||
+            sd_bus_error_has_name(error, SD_BUS_ERROR_DISCONNECTED)) {
+            report_unresolved();
+        } else {
+            release_and_report(ResultCode::AssociationFailed);
+        }
         return;
     }
 
@@ -322,7 +332,7 @@ void NetworkManager::on_activation_started(sd_bus_message* reply) {
     const int result = sd_bus_message_read(reply, "o", &profile);
     if (result < 0) {
         log::failure("Cannot read the Wi-Fi profile path: ", result);
-        release_and_report(ResultCode::AssociationFailed);
+        report_unresolved();
         return;
     }
 
@@ -424,10 +434,10 @@ void NetworkManager::fail_async(ResultCode code) {
     m_operation->timer.reset();
     m_operation->secrets_timer.reset();
     m_operation->phase = Phase::Deleting;
-    m_operation->failure = code;
+    m_operation->cleanup = code;
 
     if (m_operation->profile.empty()) {
-        release_and_report(code);
+        report_unresolved();
         return;
     }
 
@@ -439,7 +449,7 @@ void NetworkManager::fail_async(ResultCode code) {
                                  event::bus_handler<&NetworkManager::on_deleted>, this, "");
     if (result < 0) {
         log::failure("Cannot delete the Wi-Fi profile: ", result);
-        release_and_report(code);
+        report_unresolved();
     }
 }
 
@@ -448,13 +458,15 @@ void NetworkManager::on_deleted(sd_bus_message* reply) {
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         log_error("Cannot delete the Wi-Fi profile: ", error);
+        report_unresolved();
+        return;
     }
 
-    release_and_report(m_operation->failure);
+    release_and_report(m_operation->cleanup);
 }
 
 void NetworkManager::release_and_report(std::optional<ResultCode> failure) {
-    auto completion = std::move(m_operation->completion);
+    auto completion = std::move(m_operation->callbacks.complete);
     m_operation.reset();
     completion(failure);
 }

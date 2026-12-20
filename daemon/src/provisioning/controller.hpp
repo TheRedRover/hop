@@ -92,7 +92,7 @@ class Controller final : public RequestHandler {
                     std::optional<hop::wifi::WifiCredentials>& credentials);
 
     /** Recover the saved attempt without starting another connection. */
-    void recover_wifi(wifi::ActivationId activation);
+    void recover_wifi(const FindWifiOutcome& find);
 
     /** Log why the setup cannot go on, stop handling requests and stop the daemon. */
     void finish_with_failure(std::string_view reason);
@@ -102,7 +102,7 @@ class Controller final : public RequestHandler {
      * machine can tell the current connection from a stale one.
      */
     [[nodiscard]]
-    wifi::Activation::Completion make_wifi_callback(const wifi::ActivationId& activation);
+    wifi::Activation::Callbacks make_wifi_callbacks(const wifi::ActivationId& activation);
 
     storage::Store& m_store;
     Service& m_service;

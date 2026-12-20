@@ -9,8 +9,8 @@
 
 namespace hop::daemon::storage::state_codec {
 
-/** Fits the longest record: a 20-digit attempt ID, a profile UUID and the newline. */
-using RecordBuffer = std::array<char, 80>;
+/** Fits the longest record: two 20-digit integers, a profile UUID and the newline. */
+using RecordBuffer = std::array<char, 96>;
 
 /**
  * Write one state record, such as "HOP1 starting 42 <uuid>\n".

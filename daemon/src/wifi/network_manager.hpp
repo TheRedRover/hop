@@ -43,11 +43,11 @@ class NetworkManager final : public Activation {
 
     [[nodiscard]]
     bool start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
-                     Completion completion) override;
+                     Callbacks callbacks) override;
 
     [[nodiscard]]
-    bool find_outcome_async(ActivationId activation, Completion completion,
-                            LookupFailure on_lookup_failed) override;
+    bool find_outcome_async(ActivationId activation, Callbacks callbacks,
+                            std::optional<hop::provisioning::ResultCode> cleanup = {}) override;
 
   private:
     NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts);
@@ -76,8 +76,8 @@ class NetworkManager final : public Activation {
     /** Read what the device is doing with the profile found by find_outcome_async(). */
     void check_device(sd_bus_message* reply);
 
-    /** Release the lookup, then invoke the lookup failure instead of the completion. */
-    void report_lookup_failure();
+    /** Leave the UUID available for recovery when the outcome is uncertain. */
+    void report_unresolved();
 
     /** Start the grace period for a request for secrets. */
     int start_secrets_timer();
@@ -103,10 +103,9 @@ class NetworkManager final : public Activation {
     /** All registrations expire together before notifying the caller. */
     struct Operation {
         Phase phase;
-        Completion completion;
-        LookupFailure lookup_failed;
+        Callbacks callbacks;
         std::string profile;
-        hop::provisioning::ResultCode failure = hop::provisioning::ResultCode::AssociationFailed;
+        std::optional<hop::provisioning::ResultCode> cleanup;
         event::BusSlot call;
         event::BusSlot state_match;
         event::Source timer;

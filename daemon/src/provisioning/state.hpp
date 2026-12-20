@@ -4,6 +4,7 @@
 #include "hop/provisioning/attempt_id.hpp"
 #include "hop/provisioning/result_code.hpp"
 #include "wifi/activation_id.hpp"
+#include <optional>
 #include <variant>
 
 namespace hop::daemon::provisioning {
@@ -24,6 +25,8 @@ struct FailedState {
 /** An attempt was accepted. The Wi-Fi connection with this profile UUID may be in progress. */
 struct StartingState {
     wifi::ActivationId activation;
+    /** A failed attempt whose profile still needs to be removed. */
+    std::optional<hop::provisioning::ResultCode> cleanup = {};
 
     bool operator==(const StartingState&) const = default;
 };

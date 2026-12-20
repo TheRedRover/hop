@@ -73,6 +73,10 @@ int main(int argc, char** argv) {
         sd_event_exit(event, failure ? 1 : 0);
     };
 
+    NetworkManager::Callbacks callbacks{completion, [event](auto) {
+                                            std::printf("outcome: lookup failed\n");
+                                            sd_event_exit(event, 1);
+                                        }};
     bool sent = false;
     if (start) {
         const auto passphrase = hop::wifi::Passphrase::read_line(STDIN_FILENO, error);
@@ -88,12 +92,9 @@ int main(int argc, char** argv) {
         if (!hop::wifi::is_valid_credentials(settings)) {
             return usage();
         }
-        sent = manager->start_async(activation, std::move(settings), completion);
+        sent = manager->start_async(activation, std::move(settings), std::move(callbacks));
     } else {
-        sent = manager->find_outcome_async(activation, completion, [event] {
-            std::printf("outcome: lookup failed\n");
-            sd_event_exit(event, 1);
-        });
+        sent = manager->find_outcome_async(activation, std::move(callbacks));
     }
 
     if (!sent) {
