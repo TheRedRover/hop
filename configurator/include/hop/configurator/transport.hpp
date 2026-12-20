@@ -1,6 +1,7 @@
 #ifndef HOP_CONFIGURATOR_INCLUDE_HOP_CONFIGURATOR_TRANSPORT_HPP
 #define HOP_CONFIGURATOR_INCLUDE_HOP_CONFIGURATOR_TRANSPORT_HPP
 
+#include "hop/transport/packet_sink.hpp"
 #include <chrono>
 #include <cstdint>
 #include <span>
@@ -13,18 +14,8 @@ namespace hop::configurator {
  * Each platform supplies its own: a socket on Linux, a BluetoothSocket on Android. Calls block,
  * so a UI runs them off its main thread.
  */
-class Transport {
+class Transport : public hop::transport::PacketSink {
   public:
-    virtual ~Transport() = default;
-
-    /**
-     * Send one packet.
-     *
-     * @return 0 or a negative errno.
-     */
-    [[nodiscard]]
-    virtual int send_packet(std::span<const std::uint8_t> packet) = 0;
-
     /**
      * Wait for one packet.
      *

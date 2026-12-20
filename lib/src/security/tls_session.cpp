@@ -3,6 +3,7 @@
 #include <climits>
 #include <openssl/bio.h>
 #include <openssl/ssl.h>
+#include <vector>
 
 namespace hop::security {
 namespace {
@@ -53,9 +54,9 @@ SessionPtr new_psk_session(SSL* ssl, std::span<const std::uint8_t> psk) {
 
 } // namespace
 
-std::unique_ptr<TlsSession> TlsSession::create(TlsRole role, std::string_view device_id,
-                                               const Secret& psk, int& error) {
-    std::unique_ptr<TlsSession> session(new TlsSession(device_id, psk));
+std::unique_ptr<TlsSession> TlsSession::create(TlsRole role, const DeviceKey& key,
+                                               transport::PacketSink& peer, int& error) {
+    std::unique_ptr<TlsSession> session(new TlsSession(key, peer));
     const bool client = role == TlsRole::Client;
 
     session->m_context.reset(SSL_CTX_new(client ? TLS_client_method() : TLS_server_method()));
@@ -99,9 +100,10 @@ std::unique_ptr<TlsSession> TlsSession::create(TlsRole role, std::string_view de
     return session;
 }
 
-TlsSession::TlsSession(std::string_view device_id, const Secret& psk)
-    : m_device_id(device_id), m_psk(psk.bytes().size()) {
-    std::copy(psk.bytes().begin(), psk.bytes().end(), m_psk.bytes().begin());
+TlsSession::TlsSession(const DeviceKey& key, transport::PacketSink& peer)
+    : m_device_id(key.device_id), m_psk(key.setup_secret.bytes().size()), m_peer(peer) {
+    const auto psk = key.setup_secret.bytes();
+    std::copy(psk.begin(), psk.end(), m_psk.bytes().begin());
 }
 
 void TlsSession::ContextFree::operator()(SSL_CTX* context) const noexcept {
@@ -117,37 +119,36 @@ void TlsSession::receive(std::span<const std::uint8_t> bytes) {
     BIO_write(SSL_get_rbio(m_ssl.get()), bytes.data(), static_cast<int>(bytes.size()));
 }
 
-int TlsSession::handshake() {
+int TlsSession::continue_handshake() {
     const int result = SSL_do_handshake(m_ssl.get());
+    int state = -EPROTO;
     if (result == 1) {
-        return 1;
+        state = 1;
+    } else if (SSL_get_error(m_ssl.get(), result) == SSL_ERROR_WANT_READ) {
+        state = 0;
     }
 
-    if (SSL_get_error(m_ssl.get(), result) == SSL_ERROR_WANT_READ) {
-        return 0;
+    // The next flight, or an alert that tells the peer why the handshake failed.
+    const int sent = send_queued();
+    if (state < 0 || sent >= 0) {
+        return state;
     }
 
-    return -EPROTO;
+    return sent;
 }
 
-std::vector<std::uint8_t> TlsSession::take_outgoing() {
-    BIO* outgoing = SSL_get_wbio(m_ssl.get());
-    std::vector<std::uint8_t> bytes(BIO_ctrl_pending(outgoing));
-    if (!bytes.empty()) {
-        BIO_read(outgoing, bytes.data(), static_cast<int>(bytes.size()));
-    }
-
-    return bytes;
-}
-
-int TlsSession::write(std::span<const std::uint8_t> message) {
+int TlsSession::send(std::span<const std::uint8_t> message) {
     if (!SSL_is_init_finished(m_ssl.get()) || message.size() > INT_MAX) {
         return -EPROTO;
     }
 
     // A memory BIO never blocks, so the whole message goes into one record.
     const int written = SSL_write(m_ssl.get(), message.data(), static_cast<int>(message.size()));
-    return written == static_cast<int>(message.size()) ? 0 : -EPROTO;
+    if (written != static_cast<int>(message.size())) {
+        return -EPROTO;
+    }
+
+    return send_queued();
 }
 
 int TlsSession::read(std::span<std::uint8_t> buffer) {
@@ -163,8 +164,22 @@ int TlsSession::read(std::span<std::uint8_t> buffer) {
         case SSL_ERROR_ZERO_RETURN:
             return -ECONNRESET;
         default:
+            // Tell the peer why with the alert OpenSSL queued. The session is over anyway, so a
+            // failure to send it changes nothing.
+            static_cast<void>(send_queued());
             return -EPROTO;
     }
+}
+
+int TlsSession::send_queued() {
+    BIO* queued = SSL_get_wbio(m_ssl.get());
+    std::vector<std::uint8_t> bytes(BIO_ctrl_pending(queued));
+    if (bytes.empty()) {
+        return 0;
+    }
+
+    BIO_read(queued, bytes.data(), static_cast<int>(bytes.size()));
+    return m_peer.send_packet(bytes);
 }
 
 bool TlsSession::has_forward_secrecy() const {

@@ -2,11 +2,10 @@
 #define HOP_CONFIGURATOR_INCLUDE_HOP_CONFIGURATOR_TLS_TRANSPORT_HPP
 
 #include "hop/configurator/transport.hpp"
-#include "hop/security/secret.hpp"
+#include "hop/security/device_key.hpp"
 #include "hop/security/tls_session.hpp"
 #include <chrono>
 #include <memory>
-#include <string_view>
 
 namespace hop::configurator {
 
@@ -21,15 +20,13 @@ class TlsTransport final : public Transport {
     /**
      * Run the TLS handshake with the device over the channel.
      *
-     * @param device_id The ID the device expects as the PSK identity.
-     * @param psk The setup secret of the device.
+     * @param key The ID and setup secret of the device.
      * @param error Set to -EPROTO if the handshake fails, for example with a wrong secret,
      *              -ETIMEDOUT if the device does not finish it in time, or the channel error.
      */
     [[nodiscard]]
     static std::unique_ptr<TlsTransport> create(std::unique_ptr<Transport> channel,
-                                                std::string_view device_id,
-                                                const security::Secret& psk,
+                                                const security::DeviceKey& key,
                                                 std::chrono::milliseconds timeout, int& error);
 
     [[nodiscard]]
@@ -41,17 +38,14 @@ class TlsTransport final : public Transport {
   private:
     using Deadline = std::chrono::steady_clock::time_point;
 
-    TlsTransport(std::unique_ptr<Transport> channel, std::unique_ptr<security::TlsSession> session);
-
-    /** Send the bytes the session has queued for the device, if any. */
-    [[nodiscard]]
-    int send_outgoing();
+    explicit TlsTransport(std::unique_ptr<Transport> channel);
 
     /** Wait for one packet from the device and pass it to the session. */
     [[nodiscard]]
     int receive_into_session(Deadline deadline);
 
     std::unique_ptr<Transport> m_channel;
+    /** Sends through the channel, so it is declared after it and destroyed first. */
     std::unique_ptr<security::TlsSession> m_session;
 };
 

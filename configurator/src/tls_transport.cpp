@@ -12,57 +12,40 @@ constexpr std::size_t PACKET_CAPACITY = 1024;
 } // namespace
 
 std::unique_ptr<TlsTransport> TlsTransport::create(std::unique_ptr<Transport> channel,
-                                                   std::string_view device_id,
-                                                   const security::Secret& psk,
+                                                   const security::DeviceKey& key,
                                                    std::chrono::milliseconds timeout, int& error) {
-    auto session = security::TlsSession::create(security::TlsRole::Client, device_id, psk, error);
-    if (!session) {
+    std::unique_ptr<TlsTransport> transport(new TlsTransport(std::move(channel)));
+    transport->m_session =
+        security::TlsSession::create(security::TlsRole::Client, key, *transport->m_channel, error);
+    if (!transport->m_session) {
         return nullptr;
     }
 
-    std::unique_ptr<TlsTransport> transport(
-        new TlsTransport(std::move(channel), std::move(session)));
+    // Wait for each flight of the device until the handshake ends one way or the other.
     const Deadline deadline = std::chrono::steady_clock::now() + timeout;
-
-    int state = transport->m_session->handshake();
-    while (true) {
-        // After a failure the session has queued an alert, so the device learns why.
-        const int sent = transport->send_outgoing();
-        if (state < 0) {
-            error = state;
-            return nullptr;
-        }
-
-        if (sent < 0) {
-            error = sent;
-            return nullptr;
-        }
-
-        if (state == 1) {
-            error = 0;
-            return transport;
-        }
-
+    int state = transport->m_session->continue_handshake();
+    while (state == 0) {
         error = transport->receive_into_session(deadline);
         if (error < 0) {
             return nullptr;
         }
 
-        state = transport->m_session->handshake();
+        state = transport->m_session->continue_handshake();
     }
+
+    if (state < 0) {
+        error = state;
+        return nullptr;
+    }
+
+    error = 0;
+    return transport;
 }
 
-TlsTransport::TlsTransport(std::unique_ptr<Transport> channel,
-                           std::unique_ptr<security::TlsSession> session)
-    : m_channel(std::move(channel)), m_session(std::move(session)) {}
+TlsTransport::TlsTransport(std::unique_ptr<Transport> channel) : m_channel(std::move(channel)) {}
 
 int TlsTransport::send_packet(std::span<const std::uint8_t> packet) {
-    const int error = m_session->write(packet);
-    if (error < 0) {
-        return error;
-    }
-
-    return send_outgoing();
+    return m_session->send(packet);
 }
 
 int TlsTransport::receive_packet(std::span<std::uint8_t> buffer,
@@ -80,15 +63,6 @@ int TlsTransport::receive_packet(std::span<std::uint8_t> buffer,
             return error;
         }
     }
-}
-
-int TlsTransport::send_outgoing() {
-    const auto bytes = m_session->take_outgoing();
-    if (bytes.empty()) {
-        return 0;
-    }
-
-    return m_channel->send_packet(bytes);
 }
 
 int TlsTransport::receive_into_session(Deadline deadline) {

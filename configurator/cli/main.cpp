@@ -8,6 +8,7 @@
 #include "hop/configurator/tls_transport.hpp"
 #include "hop/detail/overloaded.hpp"
 #include "hop/device/device_id.hpp"
+#include "hop/security/device_key.hpp"
 #include "hop/security/setup_secret.hpp"
 #include <cerrno>
 #include <charconv>
@@ -221,18 +222,19 @@ int main(int argc, char** argv) {
     }
 
     int error = 0;
-    const auto psk = hop::security::read_setup_secret(argv[4], error);
-    if (!psk) {
+    auto setup_secret = hop::security::read_setup_secret(argv[4], error);
+    if (!setup_secret) {
         return fail("cannot read the setup secret", error);
     }
+
+    const hop::security::DeviceKey key{std::string(device_id), std::move(*setup_secret)};
 
     auto channel = L2capTransport::create(*address, CONNECT_TIMEOUT, error);
     if (!channel) {
         return fail("cannot connect to the device", error);
     }
 
-    auto transport =
-        TlsTransport::create(std::move(channel), device_id, *psk, HANDSHAKE_TIMEOUT, error);
+    auto transport = TlsTransport::create(std::move(channel), key, HANDSHAKE_TIMEOUT, error);
     if (!transport) {
         if (error == -EPROTO) {
             std::fputs("hop-cli: the device rejected the device ID or the setup secret\n", stderr);
