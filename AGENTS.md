@@ -32,6 +32,8 @@ Use `PascalCase` for C++ enum values. In CDDL, use `lower-kebab-case` for types 
 
 Document types, functions and methods with a short English `/** ... */` comment above the declaration. Prefer one sentence. Add `@param` or `@return` only when the contract needs clarification.
 
+Explain the reason in the comment itself. Do not cite design sections or plan steps, such as D3 or A.4.
+
 ## Local checks
 
 Build with `cmake -S . -B build && cmake --build build`.
