@@ -11,6 +11,7 @@ pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd>=252)
 pkg_check_modules(Uuid REQUIRED IMPORTED_TARGET uuid)
 
 add_subdirectory(lib)
+add_subdirectory(configurator)
 
 add_library(hop_daemon STATIC
     daemon/src/ble/advertisement.cpp
@@ -46,4 +47,5 @@ if(BUILD_TESTING)
     include(GoogleTest)
     add_subdirectory(daemon/tests)
     add_subdirectory(lib/tests)
+    add_subdirectory(configurator/tests)
 endif()
