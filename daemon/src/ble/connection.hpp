@@ -48,7 +48,7 @@ class Connection final : public provisioning::Session,
     Connection(provisioning::RequestHandler& handler, std::size_t mtu);
 
     /** Read one packet and pass the request it carries to the handler. */
-    static int on_readable(sd_event_source* source, int fd, std::uint32_t events, void* userdata);
+    void on_readable(int fd);
 
     /** Pass a request to the handler, or close the connection for any other message. */
     void dispatch(hop::provisioning::Message message);

@@ -52,25 +52,25 @@ class NetworkManager final : public Activation {
     NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts);
 
     /** The reply to AddAndActivateConnection2 from start_async(). */
-    static int on_activation_started(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    void on_activation_started(sd_bus_message* reply);
 
     /** The reply to GetConnectionByUuid from find_outcome_async(). */
-    static int on_profile_found(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    void on_profile_found(sd_bus_message* reply);
 
     /** The device's StateChanged signal, watched while a connection runs. */
-    static int on_device_state(sd_bus_message* signal, void* userdata, sd_bus_error* error);
+    void on_device_state(sd_bus_message* signal);
 
     /** The reply to Delete from fail_async(). */
-    static int on_deleted(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    void on_deleted(sd_bus_message* reply);
 
     /** The reply to Update2 from save_profile_async(). */
-    static int on_saved(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    void on_saved(sd_bus_message* reply);
 
     /** The grace period from start_secrets_timer() ran out. */
-    static int on_secrets_timeout(sd_event_source* source, std::uint64_t usec, void* userdata);
+    void on_secrets_timeout();
 
     /** The connection timer set by start_async() or find_outcome_async() expired. */
-    static int on_timeout(sd_event_source* source, std::uint64_t usec, void* userdata);
+    void on_timeout();
 
     /** Read what the device is doing with the profile found by find_outcome_async(). */
     void check_device(sd_bus_message* reply);

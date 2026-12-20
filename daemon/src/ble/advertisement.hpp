@@ -50,18 +50,16 @@ class Advertisement {
     Advertisement(sd_bus* bus, std::string local_name);
 
     /** The reply to GetManagedObjects from register_async(): pick an adapter, register with it. */
-    static int on_adapters_listed(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    void on_adapters_listed(sd_bus_message* reply);
 
     /** The reply to RegisterAdvertisement from on_adapters_listed(). */
-    static int on_registered(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    void on_registered(sd_bus_message* reply);
 
     /** BlueZ calls Release when it removes the advertisement, for example with the adapter. */
-    static int on_release(sd_bus_message* call, void* userdata, sd_bus_error* error);
+    void on_release(sd_bus_message* call);
 
     /** Return the LocalName property. */
-    static int get_local_name(sd_bus* bus, const char* path, const char* interface,
-                              const char* property, sd_bus_message* reply, void* userdata,
-                              sd_bus_error* error);
+    int get_local_name(sd_bus_message* reply) const;
 
     sd_bus* m_bus;
     std::string m_local_name;

@@ -39,7 +39,7 @@ class Listener {
     Listener(sd_event* event, provisioning::RequestHandler& handler);
 
     /** The listening socket has a pending connection: hand it to a Connection or close it. */
-    static int on_incoming(sd_event_source* source, int fd, std::uint32_t events, void* userdata);
+    void on_incoming(int fd);
 
     sd_event* m_event;
     provisioning::RequestHandler& m_handler;

@@ -1,5 +1,6 @@
 #include "ble/connection.hpp"
 #include "ble/socket_watch.hpp"
+#include "event/callback.hpp"
 #include "hop/detail/overloaded.hpp"
 #include "hop/log/log.hpp"
 #include <array>
@@ -22,7 +23,8 @@ constexpr std::size_t REPLY_CAPACITY = 64;
 std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::size_t mtu,
                                                provisioning::RequestHandler& handler, int& error) {
     std::shared_ptr<Connection> connection(new Connection(handler, mtu));
-    error = watch_socket(event, &connection->m_source, fd, on_readable, connection.get());
+    error = watch_socket(event, &connection->m_source, fd,
+                         event::io_handler<&Connection::on_readable>, connection.get());
     if (error < 0) {
         return nullptr;
     }
@@ -81,46 +83,42 @@ bool Connection::is_open() const noexcept {
     return m_source != nullptr;
 }
 
-int Connection::on_readable(sd_event_source*, int fd, std::uint32_t, void* userdata) {
-    auto* connection = static_cast<Connection*>(userdata);
-    auto& buffer = connection->m_buffer;
-
-    const ssize_t received = recv(fd, buffer.data(), buffer.size(), 0);
+void Connection::on_readable(int fd) {
+    const ssize_t received = recv(fd, m_buffer.data(), m_buffer.size(), 0);
     if (received < 0) {
         if (errno == EAGAIN || errno == EINTR) {
-            return 0;
+            return;
         }
 
         log::failure("Connection failed: ", -errno);
-        connection->close();
-        return 0;
+        close();
+        return;
     }
 
     if (received == 0) {
         log::message(LOG_INFO, "Configurator disconnected");
-        connection->close();
-        return 0;
+        close();
+        return;
     }
 
     const auto length = static_cast<std::size_t>(received);
-    if (length == buffer.size()) {
+    if (length == m_buffer.size()) {
         log::message(LOG_WARNING, "Closed the connection: the packet exceeds the MTU");
-        connection->close();
-        return 0;
+        close();
+        return;
     }
 
-    auto message = hop::provisioning::decode(std::span(buffer.data(), length));
+    auto message = hop::provisioning::decode(std::span(m_buffer.data(), length));
     // The packet may hold a Wi-Fi password.
-    explicit_bzero(buffer.data(), length);
+    explicit_bzero(m_buffer.data(), length);
 
     if (!message) {
         log::message(LOG_WARNING, "Closed the connection: the packet is not a valid message");
-        connection->close();
-        return 0;
+        close();
+        return;
     }
 
-    connection->dispatch(std::move(*message));
-    return 0;
+    dispatch(std::move(*message));
 }
 
 void Connection::dispatch(hop::provisioning::Message message) {

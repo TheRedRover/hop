@@ -1,5 +1,7 @@
 #include "ble/advertisement.hpp"
 #include "dbus/message.hpp"
+#include "event/callback.hpp"
+#include "hop/log/log.hpp"
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -97,9 +99,10 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
     static const sd_bus_vtable VTABLE[] = {
         SD_BUS_VTABLE_START(0),
         SD_BUS_PROPERTY("Type", "s", get_type, 0, SD_BUS_VTABLE_PROPERTY_CONST),
-        SD_BUS_PROPERTY("LocalName", "s", get_local_name, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+        SD_BUS_PROPERTY("LocalName", "s", event::property_getter<&Advertisement::get_local_name>, 0,
+                        SD_BUS_VTABLE_PROPERTY_CONST),
         SD_BUS_PROPERTY("Discoverable", "b", get_discoverable, 0, SD_BUS_VTABLE_PROPERTY_CONST),
-        SD_BUS_METHOD("Release", "", "", on_release, 0),
+        SD_BUS_METHOD("Release", "", "", event::bus_handler<&Advertisement::on_release>, 0),
         SD_BUS_VTABLE_END,
     };
 
@@ -123,9 +126,9 @@ Advertisement::~Advertisement() {
 }
 
 int Advertisement::register_async(Failure on_failure) {
-    const int result = sd_bus_call_method_async(m_bus, &m_pending, BLUEZ.data(), "/",
-                                                "org.freedesktop.DBus.ObjectManager",
-                                                "GetManagedObjects", on_adapters_listed, this, "");
+    const int result = sd_bus_call_method_async(
+        m_bus, &m_pending, BLUEZ.data(), "/", "org.freedesktop.DBus.ObjectManager",
+        "GetManagedObjects", event::bus_handler<&Advertisement::on_adapters_listed>, this, "");
     if (result < 0) {
         return result;
     }
@@ -134,60 +137,54 @@ int Advertisement::register_async(Failure on_failure) {
     return 0;
 }
 
-int Advertisement::on_adapters_listed(sd_bus_message* reply, void* userdata, sd_bus_error*) {
-    auto* advertisement = static_cast<Advertisement*>(userdata);
-    advertisement->m_pending = sd_bus_slot_unref(advertisement->m_pending);
+void Advertisement::on_adapters_listed(sd_bus_message* reply) {
+    m_pending = sd_bus_slot_unref(m_pending);
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
-        advertisement->m_on_failure(describe("Cannot list Bluetooth adapters: ", error));
-        return 0;
+        m_on_failure(describe("Cannot list Bluetooth adapters: ", error));
+        return;
     }
 
     std::string adapter;
     const int result = find_adapter(reply, adapter);
     if (result < 0) {
-        advertisement->m_on_failure(describe("Cannot read Bluetooth adapters: ", result));
-        return 0;
+        m_on_failure(describe("Cannot read Bluetooth adapters: ", result));
+        return;
     }
 
     if (adapter.empty()) {
-        advertisement->m_on_failure("No Bluetooth adapter supports LE advertising");
-        return 0;
+        m_on_failure("No Bluetooth adapter supports LE advertising");
+        return;
     }
 
     const int sent = sd_bus_call_method_async(
-        advertisement->m_bus, &advertisement->m_pending, BLUEZ.data(), adapter.c_str(),
-        ADVERTISING_MANAGER_INTERFACE.data(), "RegisterAdvertisement", on_registered, advertisement,
-        "oa{sv}", OBJECT_PATH.data(), 0);
+        m_bus, &m_pending, BLUEZ.data(), adapter.c_str(), ADVERTISING_MANAGER_INTERFACE.data(),
+        "RegisterAdvertisement", event::bus_handler<&Advertisement::on_registered>, this, "oa{sv}",
+        OBJECT_PATH.data(), 0);
     if (sent < 0) {
-        advertisement->m_on_failure(describe("Cannot register the advertisement: ", sent));
+        m_on_failure(describe("Cannot register the advertisement: ", sent));
     }
-
-    return 0;
 }
 
-int Advertisement::on_registered(sd_bus_message* reply, void* userdata, sd_bus_error*) {
-    auto* advertisement = static_cast<Advertisement*>(userdata);
-    advertisement->m_pending = sd_bus_slot_unref(advertisement->m_pending);
+void Advertisement::on_registered(sd_bus_message* reply) {
+    m_pending = sd_bus_slot_unref(m_pending);
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
-        advertisement->m_on_failure(describe("BlueZ rejected the advertisement: ", error));
+        m_on_failure(describe("BlueZ rejected the advertisement: ", error));
+    }
+}
+
+void Advertisement::on_release(sd_bus_message* call) {
+    const int result = sd_bus_reply_method_return(call, "");
+    if (result < 0) {
+        log::failure("Cannot reply to Release: ", result);
     }
 
-    return 0;
+    m_on_failure("BlueZ released the advertisement");
 }
 
-int Advertisement::on_release(sd_bus_message* call, void* userdata, sd_bus_error*) {
-    auto* advertisement = static_cast<Advertisement*>(userdata);
-    const int result = sd_bus_reply_method_return(call, "");
-    advertisement->m_on_failure("BlueZ released the advertisement");
-    return result;
-}
-
-int Advertisement::get_local_name(sd_bus*, const char*, const char*, const char*,
-                                  sd_bus_message* reply, void* userdata, sd_bus_error*) {
-    const auto* advertisement = static_cast<const Advertisement*>(userdata);
-    return sd_bus_message_append(reply, "s", advertisement->m_local_name.c_str());
+int Advertisement::get_local_name(sd_bus_message* reply) const {
+    return sd_bus_message_append(reply, "s", m_local_name.c_str());
 }
 
 } // namespace hop::daemon::ble

@@ -1,6 +1,7 @@
 #include "ble/listener.hpp"
 #include "ble/kernel_abi.hpp"
 #include "ble/socket_watch.hpp"
+#include "event/callback.hpp"
 #include "hop/log/log.hpp"
 #include "hop/transport/ble/l2cap.hpp"
 #include <array>
@@ -58,7 +59,8 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, provisioning::Reques
     }
 
     std::unique_ptr<Listener> listener(new Listener(event, handler));
-    error = watch_socket(event, &listener->m_listening, fd, on_incoming, listener.get());
+    error = watch_socket(event, &listener->m_listening, fd,
+                         event::io_handler<&Listener::on_incoming>, listener.get());
     if (error < 0) {
         return nullptr;
     }
@@ -73,9 +75,7 @@ Listener::~Listener() {
     sd_event_source_disable_unref(m_listening);
 }
 
-int Listener::on_incoming(sd_event_source*, int fd, std::uint32_t, void* userdata) {
-    auto* listener = static_cast<Listener*>(userdata);
-
+void Listener::on_incoming(int fd) {
     kernel::sockaddr_l2 peer{};
     socklen_t peer_length = sizeof(peer);
     const int connection =
@@ -85,15 +85,15 @@ int Listener::on_incoming(sd_event_source*, int fd, std::uint32_t, void* userdat
             log::failure("Cannot accept a connection: ", -errno);
         }
 
-        return 0;
+        return;
     }
 
     const std::string address = format_address(peer.l2_bdaddr);
 
-    if (listener->m_connection && listener->m_connection->is_open()) {
+    if (m_connection && m_connection->is_open()) {
         log::message(LOG_INFO, "Rejected a second connection from ", address);
         close(connection);
-        return 0;
+        return;
     }
 
     std::uint16_t mtu = 0;
@@ -101,21 +101,19 @@ int Listener::on_incoming(sd_event_source*, int fd, std::uint32_t, void* userdat
     if (getsockopt(connection, SOL_BLUETOOTH, kernel::BT_RCVMTU, &mtu, &mtu_length) < 0) {
         log::failure("Cannot read the connection MTU: ", -errno);
         close(connection);
-        return 0;
+        return;
     }
 
     // Replacing a closed connection releases it. The controller only holds a weak pointer, so
     // a late reply for the previous configurator is dropped.
     int error = 0;
-    listener->m_connection =
-        Connection::create(listener->m_event, connection, mtu, listener->m_handler, error);
-    if (!listener->m_connection) {
+    m_connection = Connection::create(m_event, connection, mtu, m_handler, error);
+    if (!m_connection) {
         log::failure("Cannot watch the connection: ", error);
-        return 0;
+        return;
     }
 
     log::message(LOG_INFO, "Configurator connected from ", address);
-    return 0;
 }
 
 } // namespace hop::daemon::ble
