@@ -1,4 +1,5 @@
 #include "ble/advertisement.hpp"
+#include "dbus/message.hpp"
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -28,16 +29,11 @@ int get_discoverable(sd_bus*, const char*, const char*, const char*, sd_bus_mess
     return sd_bus_message_append(reply, "b", 1);
 }
 
-/** Read the interface names of one object and report whether it can advertise. */
+/** Report whether the interfaces of one object, a{sa{sv}}, include the advertising manager. */
 int can_advertise(sd_bus_message* reply, bool& found) {
-    int result = sd_bus_message_enter_container(reply, 'a', "{sa{sv}}");
-    if (result < 0) {
-        return result;
-    }
-
-    while ((result = sd_bus_message_enter_container(reply, 'e', "sa{sv}")) > 0) {
+    return dbus::for_each_entry(reply, "sa{sv}", [&] {
         const char* interface = nullptr;
-        result = sd_bus_message_read(reply, "s", &interface);
+        const int result = sd_bus_message_read(reply, "s", &interface);
         if (result < 0) {
             return result;
         }
@@ -46,22 +42,8 @@ int can_advertise(sd_bus_message* reply, bool& found) {
             found = true;
         }
 
-        result = sd_bus_message_skip(reply, "a{sv}");
-        if (result < 0) {
-            return result;
-        }
-
-        result = sd_bus_message_exit_container(reply);
-        if (result < 0) {
-            return result;
-        }
-    }
-
-    if (result < 0) {
-        return result;
-    }
-
-    return sd_bus_message_exit_container(reply);
+        return sd_bus_message_skip(reply, "a{sv}");
+    });
 }
 
 /**
@@ -71,14 +53,9 @@ int can_advertise(sd_bus_message* reply, bool& found) {
  * @param adapter Receives the object path, or stays empty if no adapter can advertise.
  */
 int find_adapter(sd_bus_message* reply, std::string& adapter) {
-    int result = sd_bus_message_enter_container(reply, 'a', "{oa{sa{sv}}}");
-    if (result < 0) {
-        return result;
-    }
-
-    while ((result = sd_bus_message_enter_container(reply, 'e', "oa{sa{sv}}")) > 0) {
+    return dbus::for_each_entry(reply, "oa{sa{sv}}", [&] {
         const char* path = nullptr;
-        result = sd_bus_message_read(reply, "o", &path);
+        int result = sd_bus_message_read(reply, "o", &path);
         if (result < 0) {
             return result;
         }
@@ -93,17 +70,8 @@ int find_adapter(sd_bus_message* reply, std::string& adapter) {
             adapter = path;
         }
 
-        result = sd_bus_message_exit_container(reply);
-        if (result < 0) {
-            return result;
-        }
-    }
-
-    if (result < 0) {
-        return result;
-    }
-
-    return sd_bus_message_exit_container(reply);
+        return 0;
+    });
 }
 
 /** Describe a failed D-Bus operation for on_failure. */
