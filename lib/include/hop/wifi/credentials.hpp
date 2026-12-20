@@ -2,10 +2,10 @@
 #define HOP_LIB_INCLUDE_HOP_WIFI_CREDENTIALS_HPP
 
 #include "hop/detail/validation.hpp"
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <variant>
 
 namespace hop::wifi {
@@ -16,16 +16,56 @@ inline constexpr std::size_t WPA2_PASSPHRASE_MAX_LENGTH = 63;
 /** SAE itself has no limit. HOP sets one so that every Configure fits MAX_REQUEST_SIZE. */
 inline constexpr std::size_t WPA3_PASSPHRASE_MAX_LENGTH = 128;
 
+/**
+ * A Wi-Fi passphrase that overwrites its bytes when it is destroyed.
+ *
+ * The text is kept inside the object, never on the heap, so a copy or a move cannot leave it in
+ * freed memory: every copy wipes itself. Longer text is cut one byte past the longest valid
+ * passphrase, which still fails validation.
+ */
+class Passphrase {
+  public:
+    /** The most bytes kept: one more than the longest valid passphrase. */
+    static constexpr std::size_t CAPACITY = WPA3_PASSPHRASE_MAX_LENGTH + 1;
+
+    Passphrase() noexcept = default;
+    explicit Passphrase(std::string_view text) noexcept;
+    ~Passphrase();
+
+    Passphrase(const Passphrase&) noexcept = default;
+    Passphrase& operator=(const Passphrase&) noexcept = default;
+
+    [[nodiscard]]
+    std::string_view view() const noexcept {
+        return {m_bytes.data(), m_size};
+    }
+
+    /** The text followed by a zero byte, for C APIs. */
+    [[nodiscard]]
+    const char* c_str() const noexcept {
+        return m_bytes.data();
+    }
+
+    bool operator==(const Passphrase& other) const noexcept {
+        return view() == other.view();
+    }
+
+  private:
+    /** One extra byte keeps the text zero-terminated. */
+    std::array<char, CAPACITY + 1> m_bytes{};
+    std::size_t m_size = 0;
+};
+
 /** Select compatible mode or require WPA3. */
 enum class PersonalSecurity { Wpa2Wpa3, Wpa3Only };
 
 /** Personal Wi-Fi authentication settings. */
 struct PersonalAuth {
     /** Require the caller to choose a security mode. */
-    PersonalAuth(std::string password, PersonalSecurity mode)
-        : passphrase(std::move(password)), security(mode) {}
+    PersonalAuth(std::string_view password, PersonalSecurity mode)
+        : passphrase(password), security(mode) {}
 
-    std::string passphrase;
+    Passphrase passphrase;
     PersonalSecurity security;
 
     bool operator==(const PersonalAuth&) const = default;
@@ -68,9 +108,9 @@ constexpr bool is_valid_wpa3_passphrase(std::string_view passphrase) noexcept {
 inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
     switch (auth.security) {
         case PersonalSecurity::Wpa2Wpa3:
-            return is_valid_wpa2_passphrase(auth.passphrase);
+            return is_valid_wpa2_passphrase(auth.passphrase.view());
         case PersonalSecurity::Wpa3Only:
-            return is_valid_wpa3_passphrase(auth.passphrase);
+            return is_valid_wpa3_passphrase(auth.passphrase.view());
     }
 
     return false;

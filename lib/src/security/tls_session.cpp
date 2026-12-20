@@ -80,7 +80,8 @@ std::unique_ptr<TlsSession> TlsSession::create(TlsRole role, const DeviceKey& ke
         return nullptr;
     }
 
-    SSL_CTX_set_options(context, SSL_OP_NO_TICKET);
+    // OpenSSL also wipes its own copy of each decrypted record, which may hold a passphrase.
+    SSL_CTX_set_options(context, SSL_OP_NO_TICKET | SSL_OP_CLEANSE_PLAINTEXT);
     if (client) {
         // The server may skip the PSK and send a certificate instead. With no trusted
         // certificates loaded, the client rejects every one of them.

@@ -3,6 +3,7 @@
 #include <string>
 #include <type_traits>
 
+using hop::wifi::Passphrase;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 
@@ -42,11 +43,11 @@ TEST(WifiCredentials, ChecksPassphraseLength) {
         "HOP", PersonalAuth{std::string(7, 'a'), PersonalSecurity::Wpa2Wpa3}};
     auto& auth = std::get<PersonalAuth>(credentials.auth);
     EXPECT_FALSE(hop::wifi::is_valid_credentials(credentials));
-    auth.passphrase += 'a';
+    auth.passphrase = Passphrase(std::string(8, 'a'));
     EXPECT_TRUE(hop::wifi::is_valid_credentials(credentials));
-    auth.passphrase = std::string(63, 'a');
+    auth.passphrase = Passphrase(std::string(63, 'a'));
     EXPECT_TRUE(hop::wifi::is_valid_credentials(credentials));
-    auth.passphrase += 'a';
+    auth.passphrase = Passphrase(std::string(64, 'a'));
     EXPECT_FALSE(hop::wifi::is_valid_credentials(credentials));
 }
 
@@ -69,4 +70,22 @@ TEST(WifiCredentials, ChecksPrintableAscii) {
     EXPECT_TRUE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{" abcdef~", mode}}));
     EXPECT_FALSE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{"\037abcdef~", mode}}));
     EXPECT_FALSE(hop::wifi::is_valid_credentials({"HOP", PersonalAuth{" abcdef\x7F", mode}}));
+}
+
+/** Keep the text, followed by a zero byte for C APIs. */
+TEST(Passphrase, KeepsTheText) {
+    const Passphrase passphrase("test-pass");
+
+    EXPECT_EQ(passphrase.view(), "test-pass");
+    EXPECT_STREQ(passphrase.c_str(), "test-pass");
+    EXPECT_EQ(Passphrase(passphrase), passphrase);
+}
+
+/** Text past the limit is cut one byte too long, so it can never pass validation. */
+TEST(Passphrase, CutsTextPastTheLimit) {
+    const Passphrase passphrase(std::string(1000, 'a'));
+
+    EXPECT_EQ(passphrase.view().size(), hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH + 1);
+    EXPECT_FALSE(hop::wifi::is_valid_personal_auth(
+        PersonalAuth(std::string(1000, 'a'), PersonalSecurity::Wpa3Only)));
 }

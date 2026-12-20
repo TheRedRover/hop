@@ -7,6 +7,7 @@ add_library(hop STATIC
     src/security/tls_session.cpp
     src/transport/ble/address.cpp
     src/transport/ble/local_name.cpp
+    src/wifi/credentials.cpp
 )
 target_include_directories(hop PUBLIC include)
 target_compile_features(hop PUBLIC cxx_std_20)

@@ -181,7 +181,7 @@ TEST(MessageCodec, OwnsCredentials) {
     ASSERT_TRUE(decoded);
     const auto& credentials = std::get<Configure>(*decoded).credentials;
     EXPECT_EQ(credentials.ssid, "HOP");
-    EXPECT_EQ(std::get<hop::wifi::PersonalAuth>(credentials.auth).passphrase, "testpass");
+    EXPECT_EQ(std::get<hop::wifi::PersonalAuth>(credentials.auth).passphrase.view(), "testpass");
 }
 
 /** Every valid request fits the request buffer, however long its fields are. */

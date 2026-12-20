@@ -36,6 +36,11 @@ static std::string copy_string(zcbor_string value) {
     return std::string(reinterpret_cast<const char*>(value.value), value.len);
 }
 
+/** View borrowed CBOR text without copying it. */
+static std::string_view view_string(zcbor_string value) {
+    return {reinterpret_cast<const char*>(value.value), value.len};
+}
+
 /**
  * Copy the passphrase from the active authentication variant.
  *
@@ -43,11 +48,12 @@ static std::string copy_string(zcbor_string value) {
  * @return The passphrase and its matching security mode.
  */
 static wifi::PersonalAuth copy_personal_auth(const personal_auth_r& auth) {
+    // The passphrase goes straight from the input buffer into a Passphrase, with no copy between.
     if (auth.personal_auth_choice == choice::SAE) {
-        return {copy_string(auth.sae_m.wpa3_passphrase_m), wifi::PersonalSecurity::Wpa3Only};
+        return {view_string(auth.sae_m.wpa3_passphrase_m), wifi::PersonalSecurity::Wpa3Only};
     }
 
-    return {copy_string(auth.compatible_m.wpa2_passphrase_m), wifi::PersonalSecurity::Wpa2Wpa3};
+    return {view_string(auth.compatible_m.wpa2_passphrase_m), wifi::PersonalSecurity::Wpa2Wpa3};
 }
 
 /**
@@ -152,7 +158,7 @@ static std::optional<std::size_t> write_message(const ZcborMessage& message,
  * @param value Bytes owned by the configuration request.
  * @return A view that preserves the full byte length.
  */
-static zcbor_string borrow_string(const std::string& value) {
+static zcbor_string borrow_string(std::string_view value) {
     return {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()};
 }
 
@@ -179,7 +185,7 @@ std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8
     }
 
     const auto& auth = std::get<wifi::PersonalAuth>(request.credentials.auth);
-    const auto passphrase = borrow_string(auth.passphrase);
+    const auto passphrase = borrow_string(auth.passphrase.view());
     personal_auth_r settings{};
 
     if (auth.security == wifi::PersonalSecurity::Wpa3Only) {
