@@ -1,0 +1,128 @@
+#include "wifi/profile_settings.hpp"
+#include <gtest/gtest.h>
+#include <map>
+#include <string>
+#include <sys/socket.h>
+#include <unistd.h>
+
+using hop::daemon::wifi::append_profile_settings;
+using hop::daemon::wifi::ConnectionUuid;
+using hop::wifi::PersonalAuth;
+using hop::wifi::PersonalSecurity;
+using hop::wifi::WifiCredentials;
+
+namespace {
+
+/** Setting values by group and key. Booleans read as "true" or "false", byte arrays as text. */
+using Settings = std::map<std::string, std::map<std::string, std::string>>;
+
+constexpr ConnectionUuid UUID{0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0,
+                              0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0};
+
+/** Read one variant value as text. */
+std::string read_value(sd_bus_message* message) {
+    char type = 0;
+    const char* contents = nullptr;
+    EXPECT_GE(sd_bus_message_peek_type(message, &type, &contents), 0);
+    EXPECT_GE(sd_bus_message_enter_container(message, 'v', contents), 0);
+
+    std::string value;
+    if (std::string_view(contents) == "s") {
+        const char* text = nullptr;
+        EXPECT_GE(sd_bus_message_read(message, "s", &text), 0);
+        value = text;
+    } else if (std::string_view(contents) == "b") {
+        int flag = 0;
+        EXPECT_GE(sd_bus_message_read(message, "b", &flag), 0);
+        value = flag ? "true" : "false";
+    } else if (std::string_view(contents) == "ay") {
+        const void* bytes = nullptr;
+        size_t size = 0;
+        EXPECT_GE(sd_bus_message_read_array(message, 'y', &bytes, &size), 0);
+        value.assign(static_cast<const char*>(bytes), size);
+    } else {
+        ADD_FAILURE() << "unexpected type " << contents;
+    }
+
+    EXPECT_GE(sd_bus_message_exit_container(message), 0);
+    return value;
+}
+
+/** Build the settings in a sealed message and read them back. */
+Settings build(const WifiCredentials& credentials) {
+    // Messages need a bus that is not in its initial state; one end of a socket pair will do.
+    int fds[2];
+    EXPECT_EQ(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds), 0);
+
+    sd_bus* bus = nullptr;
+    EXPECT_GE(sd_bus_new(&bus), 0);
+    EXPECT_GE(sd_bus_set_fd(bus, fds[0], fds[0]), 0);
+    EXPECT_GE(sd_bus_start(bus), 0);
+
+    sd_bus_message* message = nullptr;
+    EXPECT_GE(
+        sd_bus_message_new_method_call(bus, &message, "org.example", "/", "org.example", "Call"),
+        0);
+    EXPECT_GE(append_profile_settings(message, credentials, UUID), 0);
+    EXPECT_GE(sd_bus_message_seal(message, 1, 0), 0);
+    EXPECT_GE(sd_bus_message_rewind(message, 1), 0);
+
+    Settings settings;
+    EXPECT_GE(sd_bus_message_enter_container(message, 'a', "{sa{sv}}"), 0);
+    while (sd_bus_message_enter_container(message, 'e', "sa{sv}") > 0) {
+        const char* group = nullptr;
+        EXPECT_GE(sd_bus_message_read(message, "s", &group), 0);
+        EXPECT_GE(sd_bus_message_enter_container(message, 'a', "{sv}"), 0);
+
+        while (sd_bus_message_enter_container(message, 'e', "sv") > 0) {
+            const char* key = nullptr;
+            EXPECT_GE(sd_bus_message_read(message, "s", &key), 0);
+            settings[group][key] = read_value(message);
+            EXPECT_GE(sd_bus_message_exit_container(message), 0);
+        }
+
+        EXPECT_GE(sd_bus_message_exit_container(message), 0);
+        EXPECT_GE(sd_bus_message_exit_container(message), 0);
+    }
+
+    sd_bus_message_unref(message);
+    sd_bus_close_unref(bus);
+    close(fds[1]);
+    return settings;
+}
+
+} // namespace
+
+/** Describe an infrastructure Wi-Fi profile with the daemon's UUID. */
+TEST(ProfileSettings, DescribesWifiProfile) {
+    const Settings settings =
+        build({"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)});
+
+    EXPECT_EQ(settings.at("connection").at("type"), "802-11-wireless");
+    EXPECT_EQ(settings.at("connection").at("uuid"), "12345678-9abc-def0-1234-56789abcdef0");
+    EXPECT_EQ(settings.at("connection").at("id"), "hop-dev");
+    EXPECT_EQ(settings.at("802-11-wireless").at("ssid"), "hop-dev");
+    EXPECT_EQ(settings.at("802-11-wireless").at("mode"), "infrastructure");
+    EXPECT_EQ(settings.at("802-11-wireless-security").at("psk"), "passphrase");
+}
+
+/** Activation must not succeed without an IPv4 address. */
+TEST(ProfileSettings, RequiresIpv4) {
+    const Settings settings =
+        build({"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)});
+
+    EXPECT_EQ(settings.at("ipv4").at("method"), "auto");
+    EXPECT_EQ(settings.at("ipv4").at("may-fail"), "false");
+}
+
+/** Compatible mode joins WPA2 and transition networks; WPA3-only needs SAE. */
+TEST(ProfileSettings, SelectsKeyManagement) {
+    EXPECT_EQ(build({"net", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)})
+                  .at("802-11-wireless-security")
+                  .at("key-mgmt"),
+              "wpa-psk");
+    EXPECT_EQ(build({"net", PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)})
+                  .at("802-11-wireless-security")
+                  .at("key-mgmt"),
+              "sae");
+}
