@@ -10,3 +10,5 @@ PointerAlignment: Left
 SortIncludes: CaseSensitive
 IncludeIsMainRegex: '(_test)?$'
 AllowShortFunctionsOnASingleLine: Empty
+# Keep the return type on the line with the function name.
+PenaltyReturnTypeOnItsOwnLine: 1000

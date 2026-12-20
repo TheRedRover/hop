@@ -27,9 +27,10 @@ class TlsTransport final : public Transport {
      *              -ETIMEDOUT if the device does not finish it in time, or the channel error.
      */
     [[nodiscard]]
-    static std::unique_ptr<TlsTransport>
-    create(std::unique_ptr<Transport> channel, std::string_view device_id,
-           const security::Secret& psk, std::chrono::milliseconds timeout, int& error);
+    static std::unique_ptr<TlsTransport> create(std::unique_ptr<Transport> channel,
+                                                std::string_view device_id,
+                                                const security::Secret& psk,
+                                                std::chrono::milliseconds timeout, int& error);
 
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
