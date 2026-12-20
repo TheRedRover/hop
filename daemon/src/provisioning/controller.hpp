@@ -65,34 +65,35 @@ class Controller {
      * @return True if the request should be handled.
      */
     [[nodiscard]]
-    bool begin_request(const std::weak_ptr<Session>& session);
+    bool accept_request_from(const std::weak_ptr<Session>& session);
 
     /** Called by the Wi-Fi adapter when a Wi-Fi connection ends. */
     void handle_wifi_finished(const wifi::ActivationId& activation,
                               std::optional<hop::provisioning::ResultCode> failure);
 
     /**
-     * Save and enter next_state, then execute actions. If the save fails, execute
+     * Save and enter next_state, then run actions. If the save fails, run
      * if_save_fails instead and keep the current state.
      *
      * @param credentials Credentials of the current Configure request, if any.
      */
-    void apply(const Transition& transition,
-               std::optional<hop::wifi::WifiCredentials> credentials = std::nullopt);
+    void apply_transition(const Transition& transition,
+                          std::optional<hop::wifi::WifiCredentials> credentials = std::nullopt);
 
     /**
-     * Execute actions in order. Stops after FinishWithSuccess or FinishWithFailure.
+     * Run actions in order. Stops after FinishWithSuccess or FinishWithFailure.
      *
      * @param credentials Moved to the Wi-Fi adapter by StartWifi.
      */
-    void execute(const Actions& actions, std::optional<hop::wifi::WifiCredentials>& credentials);
+    void run_actions(const Actions& actions,
+                     std::optional<hop::wifi::WifiCredentials>& credentials);
 
     /**
      * Build the adapter callback for one Wi-Fi connection. It carries the activation, so the
      * machine can tell the current connection from a stale one.
      */
     [[nodiscard]]
-    wifi::Activation::Completion completion_for(const wifi::ActivationId& activation);
+    wifi::Activation::Completion make_wifi_callback(const wifi::ActivationId& activation);
 
     storage::Store& m_store;
     Service& m_service;

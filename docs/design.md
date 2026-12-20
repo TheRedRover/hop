@@ -88,6 +88,11 @@ use the socket directly. One accepted connection is the single active writer.
 the channel MTU, or the rest of the packet is lost. The socket requests
 `BT_SECURITY_LOW` so the kernel never starts pairing.
 
+A Linux client must bind its socket to an LE address type before `connect()`.
+The kernel picks the framing from the source address: an unbound socket opens
+the channel but sends packets without the SDU length field, and the device
+drops the channel.
+
 The PSM is fixed at `0x80`, the first dynamic LE PSM, and shared through
 `libhop`. Publishing a dynamic PSM would need a GATT service and a lookup
 before every connection, only to avoid a clash with other L2CAP listeners, and
@@ -106,8 +111,17 @@ bind and listen on PSM `0x80` and register the advertisement. btmon shows the
 packet above, and a Pixel running nRF Connect finds the device and connects
 without pairing.
 
-**Unverified:** LE CoC between two peers, and everything on the Raspberry Pi
-3B+. Fallback: one custom GATT service with a write characteristic and an
+**Verified (Raspberry Pi 3B+, Raspberry Pi OS Trixie, kernel 6.18, BlueZ
+5.82, as the client):** the Pi connects to `hopd` on the laptop over LE CoC
+without pairing, and 1-, 5- and 15-byte packets come back unchanged. `hopd`
+sees each disconnect and accepts the next connection.
+
+**Known issue:** after a malformed packet the laptop kernel closes the channel,
+but the accepted socket reports neither data nor a hangup. The dead connection
+then blocks every later configurator. `hopd` will close a connection that
+stays silent too long (see C).
+
+**Unverified:** `hopd` itself on the Pi. Fallback: one custom GATT service with a write characteristic and an
 indicate-and-read path. BlueZ long writes and long reads carry values up to
 512 bytes, which fits every TLS flight.
 
@@ -189,7 +203,7 @@ parallel and each event is handled completely before the next.
 
 - SIGTERM and SIGINT stop the loop with a success status through
   `sd_event_set_signal_exit()`, which needs libsystemd 252 (Debian 12,
-  Raspberry Pi OS Bookworm).
+  Raspberry Pi OS Bookworm). The test Pi runs Trixie with libsystemd 257.
 - `hopd` reports `READY=1` to systemd once the loop is set up.
 - The Wi-Fi adapter reports each outcome on the loop, never from inside
   `start()` or `recover()`. If a request cannot be sent at all, `start()`
@@ -235,8 +249,8 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
   - A.5 Documentation.
 - B. End-to-end risk check:
   - B.1 sd-event main loop (done).
-  - B.2 Advertising and an L2CAP echo test between the laptop and the Pi.
-    Accept one connection at a time, so replies always reach the configurator
+  - B.2 Advertising and an L2CAP echo test between the laptop and the Pi
+    (done). One connection at a time, so replies always reach the configurator
     that is connected.
   - B.3 NetworkManager adapter, and the controller wired into `main`:
     - `start()` creates and activates the profile. `recover()` looks it up
@@ -250,17 +264,23 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
 - C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,
   tampering and a new session after reconnecting. Add a secret type that wipes
   itself with `OPENSSL_cleanse`, and use it for Wi-Fi passwords, decoded
-  message buffers and session keys.
+  message buffers and session keys. Close a connection whose handshake or
+  next request does not arrive in time, so a silent or dead connection cannot
+  block other configurators.
 - D. Configurator: queue, CSV import, per-row result and retry. The UI stack is
   still open.
 - E. Raspberry Pi deployment, systemd unit, evidence, README, architecture
   writeup and the 200-device scenario. The unit uses `Type=notify`,
   `Restart=on-failure` and a `StateDirectory` for the state file. At startup,
-  remove temporary state files left by a crash before the rename.
+  remove temporary state files left by a crash before the rename. Set the
+  Wi-Fi country, or Raspberry Pi OS keeps Wi-Fi and Bluetooth blocked by
+  rfkill. Install from a script on a pinned Raspberry Pi OS image.
+- F. Optional: a Yocto image with `hopd`, the unit and the radio settings
+  built in, so the device can be reproduced without manual setup.
 
 ## Open questions
 
 - UI stack for the configurator. Candidate: C++ with Qt6 Widgets, sharing
   `libhop` and OpenSSL.
-- Hardware availability and test topology: Raspberry Pi access over Ethernet
-  or a serial console, and a disposable test access point.
+- A disposable test access point. The Pi is reachable over Ethernet, so Wi-Fi
+  tests never cut the development session.

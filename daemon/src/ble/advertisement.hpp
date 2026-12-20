@@ -41,7 +41,7 @@ class Advertisement {
     Advertisement(sd_bus* bus, std::string local_name, Failure on_failure);
 
     /** Pick an adapter from the GetManagedObjects reply and register with it. */
-    static int on_objects_listed(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    static int on_adapters_listed(sd_bus_message* reply, void* userdata, sd_bus_error* error);
 
     /** Handle the reply to RegisterAdvertisement. */
     static int on_registered(sd_bus_message* reply, void* userdata, sd_bus_error* error);

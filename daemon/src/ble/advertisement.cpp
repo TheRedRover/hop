@@ -146,7 +146,7 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
 
     error = sd_bus_call_method_async(bus, &advertisement->m_pending, BLUEZ.data(), "/",
                                      "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
-                                     on_objects_listed, advertisement.get(), "");
+                                     on_adapters_listed, advertisement.get(), "");
     if (error < 0) {
         return nullptr;
     }
@@ -162,7 +162,7 @@ Advertisement::~Advertisement() {
     sd_bus_slot_unref(m_object);
 }
 
-int Advertisement::on_objects_listed(sd_bus_message* reply, void* userdata, sd_bus_error*) {
+int Advertisement::on_adapters_listed(sd_bus_message* reply, void* userdata, sd_bus_error*) {
     auto* advertisement = static_cast<Advertisement*>(userdata);
     advertisement->m_pending = sd_bus_slot_unref(advertisement->m_pending);
 
