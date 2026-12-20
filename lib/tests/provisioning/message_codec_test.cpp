@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -195,7 +196,7 @@ TEST(MessageCodec, FitsTheLargestRequest) {
                                  hop::wifi::PersonalSecurity::Wpa3Only}}};
 
     std::array<std::uint8_t, hop::provisioning::MAX_REQUEST_SIZE> output{};
-    EXPECT_TRUE(encode(Message(request), output));
+    EXPECT_TRUE(encode(request, output));
 }
 
 /** The decoder enforces the passphrase lengths of both modes, not only the C++ checks. */
@@ -227,33 +228,20 @@ TEST(MessageCodec, ChecksPassphraseLength) {
 TEST(MessageCodec, FitsTheLargestReply) {
     constexpr AttemptId LARGEST_ID = std::numeric_limits<AttemptId>::max();
     constexpr auto LARGEST_CODE = std::numeric_limits<std::uint64_t>::max();
-    const std::array<Message, 4> replies{
-        Accepted{LARGEST_ID},
-        Progress{LARGEST_ID, static_cast<hop::provisioning::ProgressStage>(LARGEST_CODE)},
-        Result{LARGEST_ID, static_cast<hop::provisioning::ResultCode>(LARGEST_CODE)},
-        Error{LARGEST_ID, static_cast<hop::provisioning::ErrorCode>(LARGEST_CODE)},
-    };
-
-    for (const Message& reply : replies) {
-        std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> output{};
-        EXPECT_TRUE(encode(reply, output));
-    }
+    std::array<std::uint8_t, MAX_REPLY_SIZE> output{};
+    EXPECT_TRUE(encode(Accepted{LARGEST_ID}, output));
+    EXPECT_TRUE(encode(Progress{LARGEST_ID, ProgressStage{LARGEST_CODE}}, output));
+    EXPECT_TRUE(encode(Result{LARGEST_ID, ResultCode{LARGEST_CODE}}, output));
+    EXPECT_TRUE(encode(Error{LARGEST_ID, ErrorCode{LARGEST_CODE}}, output));
 }
 
-/** The configurator sends only requests, and the device only replies. */
-TEST(MessageCodec, TellsRequestsFromReplies) {
-    using hop::provisioning::is_reply;
-    using hop::provisioning::is_request;
-
-    for (const Message& request : {Message(GetResult{1}), Message(Acknowledge{1})}) {
-        EXPECT_TRUE(is_request(request));
-        EXPECT_FALSE(is_reply(request));
-    }
-
-    for (const Message& reply : {Message(Accepted{1}), Message(Error{1, {}})}) {
-        EXPECT_TRUE(is_reply(reply));
-        EXPECT_FALSE(is_request(reply));
-    }
-}
+/** The two public send types reject every message from the other direction. */
+static_assert(!std::is_constructible_v<Request, Accepted>);
+static_assert(!std::is_constructible_v<Request, Progress>);
+static_assert(!std::is_constructible_v<Request, Result>);
+static_assert(!std::is_constructible_v<Request, Error>);
+static_assert(!std::is_constructible_v<Reply, Configure>);
+static_assert(!std::is_constructible_v<Reply, GetResult>);
+static_assert(!std::is_constructible_v<Reply, Acknowledge>);
 
 } // namespace

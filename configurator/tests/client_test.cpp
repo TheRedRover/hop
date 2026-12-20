@@ -3,7 +3,6 @@
 #include <cerrno>
 #include <deque>
 #include <gtest/gtest.h>
-#include <type_traits>
 #include <vector>
 
 namespace {
@@ -94,10 +93,6 @@ TEST_F(ClientTest, SendsEachRequestAsOnePacket) {
     EXPECT_EQ(hop::provisioning::decode(transport->sent[0]), Message{make_configure()});
     EXPECT_EQ(hop::provisioning::decode(transport->sent[1]), Message{GetResult{42}});
     EXPECT_EQ(hop::provisioning::decode(transport->sent[2]), Message{Acknowledge{42}});
-}
-
-TEST_F(ClientTest, RefusesToSendAReply) {
-    static_assert(!std::is_constructible_v<hop::provisioning::Request, Accepted>);
 }
 
 TEST_F(ClientTest, RejectsRepliesForAnotherAttempt) {

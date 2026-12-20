@@ -87,14 +87,6 @@ using Reply = std::variant<Accepted, Progress, Result, Error>;
 /** An owning message independent of the input buffer. */
 using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, Acknowledge, Error>;
 
-/** Check whether the configurator sends this message to the device. */
-[[nodiscard]]
-bool is_request(const Message& message) noexcept;
-
-/** Check whether the device sends this message to the configurator. */
-[[nodiscard]]
-bool is_reply(const Message& message) noexcept;
-
 /**
  * Decode exactly one provisioning message that matches the wire schema.
  *
@@ -103,15 +95,6 @@ bool is_reply(const Message& message) noexcept;
  */
 [[nodiscard]]
 std::optional<Message> decode(std::span<const std::uint8_t> input);
-
-/**
- * Encode any message with the matching overload below.
- *
- * @param output Destination buffer. Discard its contents on failure.
- * @return The byte count on success, or std::nullopt on failure.
- */
-[[nodiscard]]
-std::optional<std::size_t> encode(const Message& message, std::span<std::uint8_t> output);
 
 /**
  * Encode a configuration request after validating its network settings.

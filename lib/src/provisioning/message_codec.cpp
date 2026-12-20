@@ -162,23 +162,6 @@ static zcbor_string borrow_string(std::string_view value) {
     return {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()};
 }
 
-bool is_request(const Message& message) noexcept {
-    return std::holds_alternative<Configure>(message) ||
-           std::holds_alternative<GetResult>(message) ||
-           std::holds_alternative<Acknowledge>(message);
-}
-
-bool is_reply(const Message& message) noexcept {
-    return std::holds_alternative<Accepted>(message) || std::holds_alternative<Progress>(message) ||
-           std::holds_alternative<Result>(message) || std::holds_alternative<Error>(message);
-}
-
-std::optional<std::size_t> encode(const Message& message, std::span<std::uint8_t> output) {
-    // Encode the message with the overload for its type.
-    return std::visit([output](const auto& alternative) { return encode(alternative, output); },
-                      message);
-}
-
 std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8_t> output) {
     if (!request.is_valid()) {
         return std::nullopt;
