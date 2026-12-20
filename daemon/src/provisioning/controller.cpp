@@ -167,12 +167,17 @@ void Controller::start_wifi(wifi::ActivationId activation,
     }
 
     auto settings = std::exchange(credentials, std::nullopt);
+
+    // An unsent request has no callback. Starting already holds the UUID, so recovery
+    // can report the attempt as interrupted if NetworkManager never created the profile.
     if (!m_wifi->start_async(activation, std::move(*settings), make_wifi_callbacks(activation))) {
         finish_with_failure("Cannot send the Wi-Fi request");
     }
 }
 
 void Controller::recover_wifi(const FindWifiOutcome& find) {
+    // Without a lookup there is no reliable outcome to send. Stop so systemd can retry
+    // from the saved UUID instead of leaving the configurator waiting indefinitely.
     if (!m_wifi->find_outcome_async(find.activation, make_wifi_callbacks(find.activation),
                                     find.cleanup)) {
         finish_with_failure("Cannot find the Wi-Fi outcome");

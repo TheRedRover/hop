@@ -64,6 +64,7 @@ class Controller final : public RequestHandler {
 
   private:
     /** Ignore requests after shutdown or from an expired session. */
+    [[nodiscard]]
     bool accept_request_from(const std::weak_ptr<Session>& session) const;
 
     /** The Wi-Fi adapter reports that a Wi-Fi connection ended. */
