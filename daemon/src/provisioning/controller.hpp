@@ -88,6 +88,9 @@ class Controller {
     void run_actions(const Actions& actions,
                      std::optional<hop::wifi::WifiCredentials>& credentials);
 
+    /** Stop the daemon when the outcome of an interrupted connection cannot be found. */
+    void finish_no_outcome();
+
     /**
      * Build the adapter callback for one Wi-Fi connection. It carries the activation, so the
      * machine can tell the current connection from a stale one.

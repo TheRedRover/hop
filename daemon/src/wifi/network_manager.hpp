@@ -34,17 +34,29 @@ class NetworkManager final : public Activation {
     bool start(ActivationId activation, hop::wifi::WifiCredentials credentials,
                Completion completion) override;
 
-    void find_outcome(ActivationId activation, Completion completion) override;
+    [[nodiscard]]
+    bool find_outcome(ActivationId activation, Completion completion,
+                      LookupFailure on_lookup_failed) override;
 
   private:
     NetworkManager(sd_bus* bus, sd_event* event, std::string device);
 
     static int on_activation_started(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    static int on_profile_found(sd_bus_message* reply, void* userdata, sd_bus_error* error);
     static int on_device_state(sd_bus_message* signal, void* userdata, sd_bus_error* error);
     static int on_deleted(sd_bus_message* reply, void* userdata, sd_bus_error* error);
     static int on_saved(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+    static int on_secrets_timeout(sd_event_source* source, std::uint64_t usec, void* userdata);
     static int on_timeout(sd_event_source* source, std::uint64_t usec, void* userdata);
-    static int on_deferred(sd_event_source* source, void* userdata);
+
+    /** Read what the device is doing with the profile found by find_outcome(). */
+    void check_device(sd_bus_message* reply);
+
+    /** Release the lookup, then invoke the lookup failure instead of the completion. */
+    void report_lookup_failure();
+
+    /** Start the grace period for a request for secrets. */
+    int start_secrets_timer();
 
     /** Write the active profile to disk; success is reported once that is done. */
     void save_profile();
@@ -62,16 +74,17 @@ class NetworkManager final : public Activation {
 
     /** The completion of the running connection; empty when none runs. */
     Completion m_completion;
+    /** Set while find_outcome() waits for the lookup. */
+    LookupFailure m_lookup_failed;
     /** Object path of the profile created for the running connection. */
     std::string m_profile;
-    /** How often the device asked for secrets during the running connection. */
-    int m_secret_requests = 0;
     /** The failure to report once the profile is deleted. */
     hop::provisioning::ResultCode m_failure = hop::provisioning::ResultCode::AssociationFailed;
     sd_bus_slot* m_call = nullptr;
     sd_bus_slot* m_state_match = nullptr;
     sd_event_source* m_timer = nullptr;
-    sd_event_source* m_deferred = nullptr;
+    /** Runs while the device asks for secrets; see on_secrets_timeout(). */
+    sd_event_source* m_secrets_timer = nullptr;
 };
 
 } // namespace hop::daemon::wifi

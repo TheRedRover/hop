@@ -12,14 +12,17 @@ namespace hop::daemon::wifi {
 /**
  * Connect to a Wi-Fi network and report the outcome asynchronously.
  *
- * Implementations invoke the completion of each sent request once, on the daemon event loop,
- * and never before start() or find_outcome() returns. Destroying the adapter cancels pending
- * completions.
+ * Both calls only send a request to NetworkManager. The outcome arrives later on the daemon
+ * event loop: the completion of each sent request is invoked once, never before start() or
+ * find_outcome() returns. Destroying the adapter cancels pending completions.
  */
 class Activation {
   public:
     /** Receives std::nullopt on success or the failure reason. */
     using Completion = std::function<void(std::optional<hop::provisioning::ResultCode> failure)>;
+
+    /** Called instead of the completion when the outcome cannot be found. */
+    using LookupFailure = std::function<void()>;
 
     virtual ~Activation() = default;
 
@@ -39,8 +42,14 @@ class Activation {
      *
      * A missing profile means the connection never started or did not survive a reboot, and
      * the outcome is Interrupted.
+     *
+     * @param on_lookup_failed Invoked instead of the completion when NetworkManager cannot
+     * tell how the connection ended.
+     * @return False if the lookup could not be sent. Neither callback is then invoked.
      */
-    virtual void find_outcome(ActivationId activation, Completion completion) = 0;
+    [[nodiscard]]
+    virtual bool find_outcome(ActivationId activation, Completion completion,
+                              LookupFailure on_lookup_failed) = 0;
 };
 
 } // namespace hop::daemon::wifi

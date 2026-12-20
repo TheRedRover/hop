@@ -257,8 +257,8 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
       up and also returns `false` when its request cannot be sent.
     - Delete the profile of a failed or interrupted attempt.
     - `main` runs the controller with a real `Service` that stops the loop
-      with the matching status. A failed `find_outcome()` during startup exits
-      with a failure before `READY=1`.
+      with the matching status. If `find_outcome()` cannot tell how the
+      interrupted connection ended, `hopd` exits with a failure.
     - Log events and state transitions, never credentials.
   - B.4 Minimal CLI client.
 - C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,

@@ -61,7 +61,7 @@ class FakeStore final : public Store {
 };
 
 /** Records each Wi-Fi connection and keeps its completion for the test to invoke. Can fail
- * to send a selected start request. */
+ * to send a selected start or lookup request. */
 class FakeWifi final : public Activation {
   public:
     explicit FakeWifi(Log& log) : m_log(log) {}
@@ -81,17 +81,28 @@ class FakeWifi final : public Activation {
         return true;
     }
 
-    void find_outcome(ActivationId activation, Completion completion) override {
+    bool find_outcome(ActivationId activation, Completion completion,
+                      LookupFailure on_lookup_failed) override {
+        if (fail_next_find) {
+            fail_next_find = false;
+            m_log.push_back("find wifi outcome failed");
+            return false;
+        }
+
         m_log.push_back("find wifi outcome");
         outcome_queries.push_back(activation);
         completions.push_back(std::move(completion));
+        lookup_failures.push_back(std::move(on_lookup_failed));
+        return true;
     }
 
     std::vector<ActivationId> started;
     std::vector<ActivationId> outcome_queries;
     std::vector<WifiCredentials> received;
     std::vector<Completion> completions;
+    std::vector<LookupFailure> lookup_failures;
     bool fail_next_start = false;
+    bool fail_next_find = false;
 
   private:
     Log& m_log;
@@ -244,7 +255,28 @@ TEST_F(ControllerTest, FinishesWhenWifiCannotStart) {
     EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
 }
 
+/** A lookup that cannot be sent stops the daemon, so systemd retries the recovery. */
+TEST_F(ControllerTest, FinishesWhenWifiOutcomeCannotBeFound) {
+    create(StartingState{{42, PROFILE_A}});
+    wifi->fail_next_find = true;
+    // The service has already been told to stop, whatever start() returns.
+    static_cast<void>(controller->start());
+
+    EXPECT_EQ(log, (Log{"find wifi outcome failed", "finish with failure"}));
+    EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
+}
+
 /** After the restart, recovery reports the attempt whose request was never sent. */
+TEST_F(ControllerTest, FinishesWhenWifiLookupFails) {
+    create(StartingState{{42, PROFILE_A}});
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+
+    wifi->lookup_failures.at(0)();
+
+    EXPECT_EQ(log, (Log{"find wifi outcome", "finish with failure"}));
+    EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
+}
+
 TEST_F(ControllerTest, ReportsUnsentAttemptAfterRestart) {
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     wifi->fail_next_start = true;

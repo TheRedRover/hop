@@ -140,48 +140,60 @@ void Controller::run_actions(const Actions& actions,
 
         log::message(LOG_DEBUG, "Action: ", describe(action));
 
-        std::visit(detail::Overloaded{
-                       [&](const SendToConfigurator& send) {
-                           if (const auto session = m_session.lock()) {
-                               session->send(send.message);
-                           }
-                       },
-                       [&](const StartWifi& start) {
-                           // The machine requests StartWifi only for a Configure request.
-                           if (!credentials) {
-                               log::message(LOG_ERR, "Cannot start Wi-Fi: no credentials");
-                               m_setup_running = false;
-                               m_service.finish_with_failure();
-                               return;
-                           }
+        std::visit(
+            detail::Overloaded{
+                [&](const SendToConfigurator& send) {
+                    if (const auto session = m_session.lock()) {
+                        session->send(send.message);
+                    }
+                },
+                [&](const StartWifi& start) {
+                    // The machine requests StartWifi only for a Configure request.
+                    if (!credentials) {
+                        log::message(LOG_ERR, "Cannot start Wi-Fi: no credentials");
+                        m_setup_running = false;
+                        m_service.finish_with_failure();
+                        return;
+                    }
 
-                           auto settings = std::move(*credentials);
-                           credentials.reset();
+                    auto settings = std::move(*credentials);
+                    credentials.reset();
 
-                           // No completion will come for an unsent request. Starting is saved,
-                           // so recovery after the restart reports the attempt.
-                           if (!m_wifi->start(start.activation, std::move(settings),
-                                              make_wifi_callback(start.activation))) {
-                               log::message(LOG_ERR, "Cannot send the Wi-Fi request");
-                               m_setup_running = false;
-                               m_service.finish_with_failure();
-                           }
-                       },
-                       [&](const FindWifiOutcome& find) {
-                           m_wifi->find_outcome(find.activation,
-                                                make_wifi_callback(find.activation));
-                       },
-                       [&](const FinishWithSuccess&) {
-                           m_setup_running = false;
-                           m_service.finish_with_success();
-                       },
-                       [&](const FinishWithFailure&) {
-                           m_setup_running = false;
-                           m_service.finish_with_failure();
-                       },
-                   },
-                   action);
+                    // No completion will come for an unsent request. Starting is saved,
+                    // so recovery after the restart reports the attempt.
+                    if (!m_wifi->start(start.activation, std::move(settings),
+                                       make_wifi_callback(start.activation))) {
+                        log::message(LOG_ERR, "Cannot send the Wi-Fi request");
+                        m_setup_running = false;
+                        m_service.finish_with_failure();
+                    }
+                },
+                [&](const FindWifiOutcome& find) {
+                    // Without the outcome the attempt can never be reported, so the
+                    // daemon stops and systemd restarts it.
+                    const auto completion = make_wifi_callback(find.activation);
+                    const auto on_lookup_failed = [this] { finish_no_outcome(); };
+                    if (!m_wifi->find_outcome(find.activation, completion, on_lookup_failed)) {
+                        finish_no_outcome();
+                    }
+                },
+                [&](const FinishWithSuccess&) {
+                    m_setup_running = false;
+                    m_service.finish_with_success();
+                },
+                [&](const FinishWithFailure&) {
+                    m_setup_running = false;
+                    m_service.finish_with_failure();
+                },
+            },
+            action);
     }
+}
+
+void Controller::finish_no_outcome() {
+    log::message(LOG_ERR, "Cannot find the Wi-Fi outcome");
+    m_setup_running = false;
+    m_service.finish_with_failure();
 }
 
 wifi::Activation::Completion Controller::make_wifi_callback(const wifi::ActivationId& activation) {
