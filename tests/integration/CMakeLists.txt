@@ -1,0 +1,5 @@
+add_executable(hop_integration_tests ble_transport_test.cpp)
+target_link_libraries(hop_integration_tests
+    PRIVATE hop_daemon hop_configurator_l2cap hop_test_support GTest::gtest_main)
+
+gtest_discover_tests(hop_integration_tests PROPERTIES LABELS integration)
