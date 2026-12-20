@@ -121,9 +121,16 @@ but the accepted socket reports neither data nor a hangup. The dead connection
 then blocks every later configurator. `hopd` will close a connection that
 stays silent too long (see C).
 
-**Unverified:** `hopd` itself on the Pi. Fallback: one custom GATT service
-with a write characteristic and an indicate-and-read path. BlueZ long writes
-and long reads carry values up to 512 bytes, which fits every TLS flight.
+**Verified (`hopd` on the Pi, `hop-cli` on the laptop):** a full attempt
+over LE CoC without pairing. `GetResult` before any attempt gets
+`UnknownAttempt`. A wrong passphrase ends in `AuthenticationFailed`, and the
+same attempt ID again gets `AttemptAlreadyCompleted`. The right passphrase
+ends in success, `GetResult` after reconnecting returns it, and `Acknowledge`
+saves `Completed` and stops `hopd`.
+
+**Fallback, if LE CoC ever fails on a target:** one custom GATT service with a
+write characteristic and an indicate-and-read path. BlueZ long writes and long
+reads carry values up to 512 bytes, which fits every TLS flight.
 
 ### D5. Device state model
 
@@ -291,7 +298,10 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
       with the matching status. If `find_outcome_async()` cannot tell how the
       interrupted connection ended, `hopd` exits with a failure.
     - Log events and state transitions, never credentials.
-  - B.4 Minimal CLI client.
+  - B.4 Minimal CLI client (done): `hop-cli` on a portable core. The core
+    talks to any `Transport`; Linux provides an L2CAP socket, and another
+    platform such as Android would provide its own. Plaintext until C: no
+    encryption or authentication yet.
 - C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,
   tampering and a new session after reconnecting. Add a secret type that wipes
   itself with `OPENSSL_cleanse`, and use it for Wi-Fi passwords, decoded
