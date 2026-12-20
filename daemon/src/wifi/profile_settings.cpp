@@ -19,24 +19,18 @@ const char* key_management(hop::wifi::PersonalSecurity security) {
     return "sae";
 }
 
-/**
- * Append the 802-11-wireless group. It is built by hand because the SSID is a byte array of
- * variable length, which a single sd_bus_message_append() call cannot take.
- */
-int append_wireless(sd_bus_message* message, const std::string& ssid) {
-    int result = sd_bus_message_open_container(message, 'e', "sa{sv}");
+/** Close both nested containers, keeping the first error from the write. */
+int close_pair(sd_bus_message* message, int result) {
     if (result >= 0) {
-        result = sd_bus_message_append(message, "s", "802-11-wireless");
+        result = sd_bus_message_close_container(message);
     }
 
-    if (result >= 0) {
-        result = sd_bus_message_open_container(message, 'a', "{sv}");
-    }
+    return result < 0 ? result : sd_bus_message_close_container(message);
+}
 
-    if (result >= 0) {
-        result = sd_bus_message_open_container(message, 'e', "sv");
-    }
-
+/** Encode the SSID as raw bytes, preserving embedded zeroes. */
+int append_ssid(sd_bus_message* message, const std::string& ssid) {
+    int result = sd_bus_message_open_container(message, 'e', "sv");
     if (result >= 0) {
         result = sd_bus_message_append(message, "s", "ssid");
     }
@@ -49,29 +43,29 @@ int append_wireless(sd_bus_message* message, const std::string& ssid) {
         result = sd_bus_message_append_array(message, 'y', ssid.data(), ssid.size());
     }
 
-    // Close the variant and the ssid entry.
+    return close_pair(message, result);
+}
+
+/** Append the wireless settings group. */
+int append_wireless(sd_bus_message* message, const std::string& ssid) {
+    int result = sd_bus_message_open_container(message, 'e', "sa{sv}");
     if (result >= 0) {
-        result = sd_bus_message_close_container(message);
+        result = sd_bus_message_append(message, "s", "802-11-wireless");
     }
 
     if (result >= 0) {
-        result = sd_bus_message_close_container(message);
+        result = sd_bus_message_open_container(message, 'a', "{sv}");
+    }
+
+    if (result >= 0) {
+        result = append_ssid(message, ssid);
     }
 
     if (result >= 0) {
         result = sd_bus_message_append(message, "{sv}", "mode", "s", "infrastructure");
     }
 
-    // Close the setting array and the group entry.
-    if (result >= 0) {
-        result = sd_bus_message_close_container(message);
-    }
-
-    if (result >= 0) {
-        result = sd_bus_message_close_container(message);
-    }
-
-    return result;
+    return close_pair(message, result);
 }
 
 /**
