@@ -42,7 +42,7 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
     }
 
     // From here the transport closes the socket on every failure.
-    auto transport = std::make_unique<L2capTransport>(fd);
+    auto transport = std::make_unique<L2capTransport>(fd, 0, 0);
 
     // Bind to an LE address before connecting. The kernel picks the framing from the source
     // address type, and an unbound socket sends packets the device drops.
@@ -89,14 +89,17 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
         return nullptr;
     }
 
-    std::uint16_t send_mtu = 0;
-    socklen_t send_mtu_length = sizeof(send_mtu);
-    if (getsockopt(fd, SOL_BLUETOOTH, kernel::BT_SNDMTU, &send_mtu, &send_mtu_length) < 0) {
+    socklen_t length = sizeof(transport->m_send_mtu);
+    if (getsockopt(fd, SOL_BLUETOOTH, kernel::BT_SNDMTU, &transport->m_send_mtu, &length) < 0 ||
+        getsockopt(fd, SOL_BLUETOOTH, kernel::BT_RCVMTU, &transport->m_receive_mtu, &length) < 0) {
         error = -errno;
         return nullptr;
     }
 
-    transport->m_send_mtu = send_mtu;
+    if (!transport->m_send_mtu || !transport->m_receive_mtu) {
+        error = -EPROTO;
+        return nullptr;
+    }
 
     // Later calls block. receive_packet() still waits with a timeout.
     const int flags = fcntl(fd, F_GETFL);
@@ -109,7 +112,8 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
     return transport;
 }
 
-L2capTransport::L2capTransport(int fd, std::size_t send_mtu) : m_fd(fd), m_send_mtu(send_mtu) {}
+L2capTransport::L2capTransport(int fd, std::uint16_t send_mtu, std::uint16_t receive_mtu)
+    : m_fd(fd), m_send_mtu(send_mtu), m_receive_mtu(receive_mtu) {}
 
 L2capTransport::~L2capTransport() {
     close(m_fd);

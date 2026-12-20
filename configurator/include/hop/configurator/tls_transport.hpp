@@ -6,6 +6,7 @@
 #include "hop/security/tls_session.hpp"
 #include <chrono>
 #include <memory>
+#include <vector>
 
 namespace hop::configurator {
 
@@ -35,6 +36,16 @@ class TlsTransport final : public Transport {
     [[nodiscard]]
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout) override;
 
+    /** One TLS plaintext record holds up to 16 KiB. */
+    std::size_t max_packet_size() const override {
+        return 16 * 1024;
+    }
+
+    /** Incoming plaintext is also limited to one TLS record. */
+    std::size_t receive_mtu() const override {
+        return max_packet_size();
+    }
+
   private:
     using Deadline = std::chrono::steady_clock::time_point;
 
@@ -45,6 +56,7 @@ class TlsTransport final : public Transport {
     int receive_into_session(Deadline deadline);
 
     std::unique_ptr<Transport> m_channel;
+    std::vector<std::uint8_t> m_packet;
     /** Sends through the channel, so it is declared after it and destroyed first. */
     std::unique_ptr<security::TlsSession> m_session;
 };

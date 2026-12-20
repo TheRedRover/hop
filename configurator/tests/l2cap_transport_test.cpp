@@ -16,7 +16,7 @@ class L2capTransportTest : public testing::Test {
     void SetUp() override {
         std::array<int, 2> fds{};
         ASSERT_EQ(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fds.data()), 0);
-        transport = std::make_unique<L2capTransport>(fds[0]);
+        transport = std::make_unique<L2capTransport>(fds[0], 672, 1500);
         m_peer = fds[1];
     }
 

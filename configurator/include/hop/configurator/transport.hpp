@@ -16,6 +16,10 @@ namespace hop::configurator {
  */
 class Transport : public hop::transport::PacketSink {
   public:
+    /** Capacity needed to receive one complete incoming packet. */
+    [[nodiscard]]
+    virtual std::size_t receive_mtu() const = 0;
+
     /**
      * Wait for one packet.
      *

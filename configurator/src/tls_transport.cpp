@@ -1,15 +1,8 @@
 #include "hop/configurator/tls_transport.hpp"
-#include <array>
 #include <cerrno>
 #include <utility>
 
 namespace hop::configurator {
-namespace {
-
-/** Larger than any packet the device sends: it splits its flights to the default MTU of 672. */
-constexpr std::size_t PACKET_CAPACITY = 1024;
-
-} // namespace
 
 std::unique_ptr<TlsTransport> TlsTransport::create(std::unique_ptr<Transport> channel,
                                                    const security::DeviceKey& key,
@@ -42,10 +35,11 @@ std::unique_ptr<TlsTransport> TlsTransport::create(std::unique_ptr<Transport> ch
     return transport;
 }
 
-TlsTransport::TlsTransport(std::unique_ptr<Transport> channel) : m_channel(std::move(channel)) {}
+TlsTransport::TlsTransport(std::unique_ptr<Transport> channel)
+    : m_channel(std::move(channel)), m_packet(m_channel->receive_mtu()) {}
 
 int TlsTransport::send_packet(std::span<const std::uint8_t> packet) {
-    return m_session->send(packet);
+    return packet.size() > max_packet_size() ? -EMSGSIZE : m_session->send(packet);
 }
 
 int TlsTransport::receive_packet(std::span<std::uint8_t> buffer,
@@ -72,13 +66,12 @@ int TlsTransport::receive_into_session(Deadline deadline) {
         return -ETIMEDOUT;
     }
 
-    std::array<std::uint8_t, PACKET_CAPACITY> packet{};
-    const int length = m_channel->receive_packet(packet, remaining);
+    const int length = m_channel->receive_packet(m_packet, remaining);
     if (length < 0) {
         return length;
     }
 
-    m_session->receive(std::span(packet.data(), static_cast<std::size_t>(length)));
+    m_session->receive(std::span(m_packet.data(), static_cast<std::size_t>(length)));
     return 0;
 }
 

@@ -42,6 +42,10 @@ class FakeDevice final : public Transport {
         return MTU;
     }
 
+    std::size_t receive_mtu() const override {
+        return m_to_client.limit;
+    }
+
     int send_packet(std::span<const std::uint8_t> packet) override {
         if (packet.size() > MTU) {
             return -EMSGSIZE;

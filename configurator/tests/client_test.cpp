@@ -25,6 +25,14 @@ using Packet = std::vector<std::uint8_t>;
 /** Records sent packets and returns queued packets or errors. */
 class FakeTransport final : public Transport {
   public:
+    std::size_t max_packet_size() const override {
+        return hop::provisioning::MAX_REQUEST_SIZE;
+    }
+
+    std::size_t receive_mtu() const override {
+        return hop::provisioning::MAX_REPLY_SIZE;
+    }
+
     int send_packet(std::span<const std::uint8_t> packet) override {
         sent.emplace_back(packet.begin(), packet.end());
         return send_error;

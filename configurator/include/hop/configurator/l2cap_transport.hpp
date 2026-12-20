@@ -5,7 +5,6 @@
 #include "hop/transport/ble/address.hpp"
 #include <chrono>
 #include <cstddef>
-#include <limits>
 #include <memory>
 
 namespace hop::configurator {
@@ -27,8 +26,9 @@ class L2capTransport final : public Transport {
      * Take ownership of a connected blocking packet socket.
      *
      * @param send_mtu The largest packet the device accepts.
+     * @param receive_mtu The largest packet the local socket accepts.
      */
-    explicit L2capTransport(int fd, std::size_t send_mtu = std::numeric_limits<std::size_t>::max());
+    explicit L2capTransport(int fd, std::uint16_t send_mtu, std::uint16_t receive_mtu);
     ~L2capTransport() override;
 
     L2capTransport(const L2capTransport&) = delete;
@@ -44,9 +44,15 @@ class L2capTransport final : public Transport {
     [[nodiscard]]
     std::size_t max_packet_size() const override;
 
+    /** The negotiated local receive MTU. */
+    std::size_t receive_mtu() const override {
+        return m_receive_mtu;
+    }
+
   private:
     int m_fd;
-    std::size_t m_send_mtu;
+    std::uint16_t m_send_mtu;
+    std::uint16_t m_receive_mtu;
 };
 
 } // namespace hop::configurator

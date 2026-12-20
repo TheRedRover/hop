@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
 
 namespace hop::transport {
@@ -23,9 +22,7 @@ class PacketSink {
 
     /** The largest packet the peer accepts, at least 1. Without a limit, the largest size_t. */
     [[nodiscard]]
-    virtual std::size_t max_packet_size() const {
-        return std::numeric_limits<std::size_t>::max();
-    }
+    virtual std::size_t max_packet_size() const = 0;
 };
 
 } // namespace hop::transport
