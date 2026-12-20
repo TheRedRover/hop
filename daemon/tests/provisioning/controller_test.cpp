@@ -326,6 +326,30 @@ TEST_F(ControllerTest, DeliversResultToCurrentSession) {
                                   Result{42, ResultCode::AuthenticationFailed}}));
 }
 
+TEST_F(ControllerTest, RejectedRequestsCannotRedirectTheOutcome) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    controller->handle_configure(configure(42), session);
+    auto other = std::make_shared<FakeSession>(log);
+    controller->handle_get_result({99}, other);
+    controller->handle_configure(configure(99), other);
+    controller->handle_acknowledge({99}, other);
+    wifi->completions.at(0)(std::nullopt);
+    EXPECT_EQ(other->replies, (std::vector<Reply>{Error{99, ErrorCode::UnknownAttempt},
+                                                  Error{99, ErrorCode::AttemptActive}}));
+    EXPECT_EQ(session->replies.back(), Reply(Result{42, std::nullopt}));
+}
+
+TEST_F(ControllerTest, UnrelatedQueryAfterDisconnectGetsOnlyItsOwnError) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    controller->handle_configure(configure(42), session);
+    session.reset();
+    auto other = std::make_shared<FakeSession>(log);
+    controller->handle_get_result({99}, other);
+    wifi->completions.at(0)(std::nullopt);
+    EXPECT_EQ(other->replies, (std::vector<Reply>{Error{99, ErrorCode::UnknownAttempt}}));
+    EXPECT_EQ(store->saved, State{ConfiguredState{42}});
+}
+
 TEST_F(ControllerTest, SavesResultWithoutConnectedSession) {
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);

@@ -63,14 +63,8 @@ class Controller final : public RequestHandler {
                             std::weak_ptr<Session> session) override;
 
   private:
-    /**
-     * Drop the request if setup has stopped or the session has closed. Otherwise make it the
-     * current session, which receives every reply.
-     *
-     * @return True if the request should be handled.
-     */
-    [[nodiscard]]
-    bool accept_request_from(const std::weak_ptr<Session>& session);
+    /** Ignore requests after shutdown or from an expired session. */
+    bool accept_request_from(const std::weak_ptr<Session>& session) const;
 
     /** The Wi-Fi adapter reports that a Wi-Fi connection ended. */
     void on_wifi_finished(const wifi::ActivationId& activation,
@@ -82,7 +76,7 @@ class Controller final : public RequestHandler {
      *
      * @param credentials Credentials of the current Configure request, if any.
      */
-    void apply_transition(const Transition& transition,
+    void apply_transition(const Transition& transition, std::weak_ptr<Session> recipient,
                           std::optional<hop::wifi::WifiCredentials> credentials = std::nullopt);
 
     /**
@@ -90,8 +84,15 @@ class Controller final : public RequestHandler {
      *
      * @param credentials Moved to the Wi-Fi adapter by StartWifi.
      */
-    void run_actions(const Actions& actions,
-                     std::optional<hop::wifi::WifiCredentials>& credentials);
+    void run_actions(const Actions& actions, std::weak_ptr<Session> recipient = {},
+                     std::optional<hop::wifi::WifiCredentials> credentials = std::nullopt);
+
+    /** Consume the accepted credentials once. */
+    void start_wifi(wifi::ActivationId activation,
+                    std::optional<hop::wifi::WifiCredentials>& credentials);
+
+    /** Recover the saved attempt without starting another connection. */
+    void recover_wifi(wifi::ActivationId activation);
 
     /** Log why the setup cannot go on, stop handling requests and stop the daemon. */
     void finish_with_failure(std::string_view reason);
@@ -110,8 +111,8 @@ class Controller final : public RequestHandler {
     StateMachine m_machine{IdleState{}};
     /** True from a RunSetup start() until a Finish action. Requests are dropped otherwise. */
     bool m_setup_running = false;
-    /** The session of the latest request. Receives every reply, including a later Result. */
-    std::weak_ptr<Session> m_session;
+    /** Only Accepted and matching Progress replies subscribe a session to the outcome. */
+    std::weak_ptr<Session> m_waiter;
 
     // Declared last so it is destroyed first and cancels callbacks into this object.
     std::unique_ptr<wifi::Activation> m_wifi;

@@ -34,26 +34,24 @@ StartupResult Controller::start() {
     }
 
     m_setup_running = true;
-    const Actions actions = m_machine.on_startup();
-    std::optional<hop::wifi::WifiCredentials> no_credentials;
-    run_actions(actions, no_credentials);
+    run_actions(m_machine.on_startup());
     return StartupResult::RunSetup;
 }
 
 void Controller::handle_configure(hop::provisioning::Configure request,
                                   std::weak_ptr<Session> session) {
-    // Never log the credentials themselves.
+    const bool valid = request.is_valid();
     log::message(LOG_DEBUG, "Event: Configure ",
                  std::to_string(request.attempt_id) +
-                     (request.is_valid() ? ", credentials valid" : ", credentials invalid"));
+                     (valid ? ", credentials valid" : ", credentials invalid"));
 
     if (!accept_request_from(session)) {
         return;
     }
 
-    const ConfigureRequest event{{request.attempt_id, m_new_uuid()}, request.is_valid()};
+    const ConfigureRequest event{{request.attempt_id, m_new_uuid()}, valid};
     const Transition transition = m_machine.on_configure(event);
-    apply_transition(transition, std::move(request.credentials));
+    apply_transition(transition, session, std::move(request.credentials));
 }
 
 void Controller::handle_get_result(hop::provisioning::GetResult query,
@@ -64,9 +62,7 @@ void Controller::handle_get_result(hop::provisioning::GetResult query,
         return;
     }
 
-    const Actions actions = m_machine.on_get_result(query.attempt_id);
-    std::optional<hop::wifi::WifiCredentials> no_credentials;
-    run_actions(actions, no_credentials);
+    run_actions(m_machine.on_get_result(query.attempt_id), session);
 }
 
 void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
@@ -78,10 +74,10 @@ void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
     }
 
     const Transition transition = m_machine.on_acknowledge(ack.attempt_id);
-    apply_transition(transition);
+    apply_transition(transition, session);
 }
 
-bool Controller::accept_request_from(const std::weak_ptr<Session>& session) {
+bool Controller::accept_request_from(const std::weak_ptr<Session>& session) const {
     if (!m_setup_running) {
         log::message(LOG_DEBUG, "Dropped the request: setup is not running");
         return false;
@@ -92,7 +88,6 @@ bool Controller::accept_request_from(const std::weak_ptr<Session>& session) {
         return false;
     }
 
-    m_session = session;
     return true;
 }
 
@@ -107,10 +102,10 @@ void Controller::on_wifi_finished(const wifi::ActivationId& activation,
     }
 
     const Transition transition = m_machine.on_wifi_finished(activation, failure);
-    apply_transition(transition);
+    apply_transition(transition, m_waiter);
 }
 
-void Controller::apply_transition(const Transition& transition,
+void Controller::apply_transition(const Transition& transition, std::weak_ptr<Session> recipient,
                                   std::optional<hop::wifi::WifiCredentials> credentials) {
     if (transition.next_state) {
         const std::string change =
@@ -118,7 +113,7 @@ void Controller::apply_transition(const Transition& transition,
 
         if (!m_store.save(*transition.next_state)) {
             log::message(LOG_ERR, "Cannot save the state: ", change);
-            run_actions(transition.if_save_fails, credentials);
+            run_actions(transition.if_save_fails, recipient);
             return;
         }
 
@@ -126,13 +121,11 @@ void Controller::apply_transition(const Transition& transition,
         log::message(LOG_INFO, "State: ", change);
     }
 
-    run_actions(transition.actions, credentials);
-
-    // Unused credentials are destroyed here, when the request ends.
+    run_actions(transition.actions, recipient, std::move(credentials));
 }
 
-void Controller::run_actions(const Actions& actions,
-                             std::optional<hop::wifi::WifiCredentials>& credentials) {
+void Controller::run_actions(const Actions& actions, std::weak_ptr<Session> recipient,
+                             std::optional<hop::wifi::WifiCredentials> credentials) {
     for (const auto& action : actions) {
         if (!m_setup_running) {
             return;
@@ -140,52 +133,46 @@ void Controller::run_actions(const Actions& actions,
 
         log::message(LOG_DEBUG, "Action: ", describe(action));
 
-        // Carry out the action by its type.
-        std::visit(
-            detail::Overloaded{
-                [&](const SendToConfigurator& send) {
-                    if (const auto session = m_session.lock()) {
-                        session->send(send.message);
-                    }
-                },
-                [&](const StartWifi& start) {
-                    // The machine requests StartWifi only for a Configure request.
-                    if (!credentials) {
-                        finish_with_failure("Cannot start Wi-Fi: no credentials");
-                        return;
-                    }
+        std::visit(detail::Overloaded{
+                       [&](const SendToConfigurator& send) {
+                           if (std::holds_alternative<hop::provisioning::Accepted>(send.message) ||
+                               std::holds_alternative<hop::provisioning::Progress>(send.message)) {
+                               m_waiter = recipient;
+                           }
+                           if (const auto session = recipient.lock()) {
+                               session->send(send.message);
+                           }
+                       },
+                       [&](const StartWifi& start) { start_wifi(start.activation, credentials); },
+                       [&](const FindWifiOutcome& find) { recover_wifi(find.activation); },
+                       [&](const FinishWithSuccess&) {
+                           m_setup_running = false;
+                           m_service.finish_with_success();
+                       },
+                       [&](const FinishWithFailure&) {
+                           finish_with_failure("Stopped: the Wi-Fi outcome cannot be saved");
+                       },
+                   },
+                   action);
+    }
+}
 
-                    auto settings = std::move(*credentials);
-                    credentials.reset();
+void Controller::start_wifi(wifi::ActivationId activation,
+                            std::optional<hop::wifi::WifiCredentials>& credentials) {
+    if (!credentials) {
+        finish_with_failure("Cannot start Wi-Fi: no credentials");
+        return;
+    }
+    auto settings = std::exchange(credentials, std::nullopt);
+    if (!m_wifi->start_async(activation, std::move(*settings), make_wifi_callback(activation))) {
+        finish_with_failure("Cannot send the Wi-Fi request");
+    }
+}
 
-                    // No completion will come for an unsent request. Starting is saved,
-                    // so recovery after the restart reports the attempt.
-                    const auto completion = make_wifi_callback(start.activation);
-                    if (!m_wifi->start_async(start.activation, std::move(settings), completion)) {
-                        finish_with_failure("Cannot send the Wi-Fi request");
-                    }
-                },
-                [&](const FindWifiOutcome& find) {
-                    // Without the outcome the attempt can never be reported, so the
-                    // daemon stops and systemd restarts it.
-                    const auto completion = make_wifi_callback(find.activation);
-                    const auto on_lookup_failed = [this] {
-                        finish_with_failure("Cannot find the Wi-Fi outcome");
-                    };
-                    if (!m_wifi->find_outcome_async(find.activation, completion,
-                                                    on_lookup_failed)) {
-                        on_lookup_failed();
-                    }
-                },
-                [&](const FinishWithSuccess&) {
-                    m_setup_running = false;
-                    m_service.finish_with_success();
-                },
-                [&](const FinishWithFailure&) {
-                    finish_with_failure("Stopped: the Wi-Fi outcome cannot be saved");
-                },
-            },
-            action);
+void Controller::recover_wifi(wifi::ActivationId activation) {
+    const auto failed = [this] { finish_with_failure("Cannot find the Wi-Fi outcome"); };
+    if (!m_wifi->find_outcome_async(activation, make_wifi_callback(activation), failed)) {
+        failed();
     }
 }
 
