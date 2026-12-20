@@ -22,6 +22,7 @@ add_library(hop_daemon STATIC
     daemon/src/storage/file_store.cpp
     daemon/src/storage/state_codec.cpp
     daemon/src/wifi/failure_reason.cpp
+    daemon/src/wifi/network_manager.cpp
     daemon/src/wifi/profile_settings.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)

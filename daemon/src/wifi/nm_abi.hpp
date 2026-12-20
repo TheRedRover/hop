@@ -10,6 +10,16 @@
  */
 namespace hop::daemon::wifi::nm {
 
+inline constexpr std::uint32_t NM_DEVICE_TYPE_WIFI = 2;
+
+/** Device states in the Device.StateChanged signal. */
+inline constexpr std::uint32_t NM_DEVICE_STATE_NEED_AUTH = 60;
+inline constexpr std::uint32_t NM_DEVICE_STATE_ACTIVATED = 100;
+inline constexpr std::uint32_t NM_DEVICE_STATE_FAILED = 120;
+
+/** Update2() flag that writes the profile to disk. */
+inline constexpr std::uint32_t NM_SETTINGS_UPDATE2_FLAG_TO_DISK = 0x1;
+
 /** Reasons in the Device.StateChanged signal for a device that failed. */
 inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_IP_CONFIG_UNAVAILABLE = 5;
 inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_NO_SECRETS = 7;
