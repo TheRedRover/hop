@@ -24,6 +24,13 @@ class StartupTest : public testing::Test {
         std::ofstream(directory / "device-id") << id << '\n';
     }
 
+    /** Write a made-up setup secret, or any other text. */
+    void write_setup_secret(
+        const std::string& text =
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f") {
+        std::ofstream(directory / "setup-secret") << text << '\n';
+    }
+
     /** Replace the death test's child process with hopd. */
     [[noreturn]]
     void run_hopd(bool with_state_directory = true) {
@@ -52,14 +59,31 @@ TEST_F(StartupTest, ReportsInvalidDeviceId) {
     EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1), "hopd: Cannot read the device ID");
 }
 
+TEST_F(StartupTest, ReportsMissingSetupSecret) {
+    write_device_id("1234ABCD");
+    EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1),
+                "hopd: Cannot read the setup secret from "
+                "\\$CONFIGURATION_DIRECTORY/setup-secret: No such file");
+}
+
+TEST_F(StartupTest, ReportsInvalidSetupSecret) {
+    write_device_id("1234ABCD");
+    write_setup_secret("not-a-secret");
+    EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1),
+                "hopd: Cannot read the setup secret from "
+                "\\$CONFIGURATION_DIRECTORY/setup-secret: Invalid argument");
+}
+
 TEST_F(StartupTest, ReportsMissingStateDirectory) {
     write_device_id("1234ABCD");
+    write_setup_secret();
     EXPECT_EXIT(run_hopd(false), testing::ExitedWithCode(1),
                 "hopd: Cannot find the state directory");
 }
 
 TEST_F(StartupTest, ReportsUnavailableSystemBus) {
     write_device_id("1234ABCD");
+    write_setup_secret();
     EXPECT_EXIT(
         {
             setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/dev/null/hop-test", 1);

@@ -1,7 +1,11 @@
 #include "ble/connection.hpp"
+#include "hop/security/setup_secret.hpp"
 #include <array>
+#include <cerrno>
 #include <gtest/gtest.h>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <vector>
@@ -17,11 +21,26 @@ using hop::provisioning::Configure;
 using hop::provisioning::GetResult;
 using hop::provisioning::Message;
 using hop::provisioning::Result;
+using hop::security::DeviceKey;
+using hop::security::TlsRole;
+using hop::security::TlsSession;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
 
-constexpr std::size_t MTU = 128;
+/** The default LE MTU on Linux. */
+constexpr std::size_t MTU = 672;
+constexpr std::string_view DEVICE_ID = "A7F3B291";
+constexpr std::string_view SECRET_HEX =
+    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+/** The same secret with the last bit flipped. */
+constexpr std::string_view OTHER_SECRET_HEX =
+    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1e";
+
+DeviceKey make_key(std::string_view secret_hex = SECRET_HEX) {
+    return DeviceKey{std::string(DEVICE_ID),
+                     std::move(*hop::security::parse_setup_secret(secret_hex))};
+}
 
 /** Records requests and answers each Configure with Accepted. */
 class FakeHandler final : public RequestHandler {
@@ -48,7 +67,11 @@ class FakeHandler final : public RequestHandler {
     std::weak_ptr<Session> last_session;
 };
 
-class ConnectionTest : public testing::Test {
+/**
+ * Plays the configurator on the other end of a socket pair. Its TLS session sends through the
+ * fixture, which writes to the socket.
+ */
+class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
   protected:
     void SetUp() override {
         ASSERT_GE(sd_event_new(&m_event), 0);
@@ -58,28 +81,60 @@ class ConnectionTest : public testing::Test {
         m_peer = fds[1];
 
         int error = 0;
-        connection = Connection::create(m_event, fds[0], MTU, handler, error);
+        connection = Connection::create(m_event, fds[0], MTU, make_key(), handler, error);
         ASSERT_NE(connection, nullptr) << error;
+        client = make_client();
     }
 
     void TearDown() override {
+        client.reset();
         connection.reset();
         close(m_peer);
         sd_event_unref(m_event);
     }
 
-    /** Send a packet from the configurator's side. */
-    void send_packet(const std::vector<std::uint8_t>& packet) {
+    /** The configurator's TLS session sends a packet. */
+    int send_packet(std::span<const std::uint8_t> packet) override {
+        const auto length = static_cast<ssize_t>(packet.size());
+        return ::send(m_peer, packet.data(), packet.size(), 0) == length ? 0 : -errno;
+    }
+
+    std::unique_ptr<TlsSession> make_client(const DeviceKey& key = make_key()) {
+        int error = 0;
+        return TlsSession::create(TlsRole::Client, key, *this, error);
+    }
+
+    /** Run the handshake from the configurator's side. Return its last result. */
+    int handshake() {
+        int state = client->continue_handshake();
+        for (int flight = 0; flight < 4 && state == 0; ++flight) {
+            run_loop();
+            receive_into_client();
+            state = client->continue_handshake();
+        }
+
+        // Let the device handle the client's last flight, which completes its handshake.
+        run_loop();
+        return state;
+    }
+
+    /** Send a packet past TLS, from the configurator's side. */
+    void send_raw_packet(const std::vector<std::uint8_t>& packet) {
         ASSERT_EQ(::send(m_peer, packet.data(), packet.size(), 0),
                   static_cast<ssize_t>(packet.size()));
     }
 
-    /** Encode a message and send it from the configurator's side. */
+    /** Encrypt raw bytes as one record and send them. */
+    void send_record(const std::vector<std::uint8_t>& bytes) {
+        ASSERT_EQ(client->send(bytes), 0);
+    }
+
+    /** Encode a message, encrypt it and send it from the configurator's side. */
     template <typename T> void send_message(const T& message) {
-        std::array<std::uint8_t, MTU> buffer{};
+        std::array<std::uint8_t, 256> buffer{};
         const auto size = hop::provisioning::encode(message, buffer);
         ASSERT_TRUE(size);
-        send_packet({buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(*size)});
+        send_record({buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(*size)});
     }
 
     /** Let the connection handle everything that is pending. */
@@ -88,16 +143,17 @@ class ConnectionTest : public testing::Test {
         }
     }
 
-    /** Read the next reply, or std::nullopt if the connection is closed. */
+    /** Decrypt the next reply, or return std::nullopt if none has arrived. */
     std::optional<Message> receive_reply() {
-        std::array<std::uint8_t, MTU> buffer{};
-        const ssize_t received = recv(m_peer, buffer.data(), buffer.size(), MSG_DONTWAIT);
-        if (received <= 0) {
+        receive_into_client();
+        std::array<std::uint8_t, 256> buffer{};
+        const int length = client->read(buffer);
+        if (length <= 0) {
             return std::nullopt;
         }
 
         return hop::provisioning::decode(
-            std::span(buffer.data(), static_cast<std::size_t>(received)));
+            std::span(buffer.data(), static_cast<std::size_t>(length)));
     }
 
     /** Close the configurator's side for writing, as a disconnect does. */
@@ -105,16 +161,37 @@ class ConnectionTest : public testing::Test {
         ASSERT_EQ(shutdown(m_peer, SHUT_WR), 0);
     }
 
-    /** Check that the connection closed its end of the socket. */
-    bool peer_sees_hangup() {
+    /** Check that nothing has arrived and the socket is still open. */
+    bool peer_received_nothing() {
         std::array<std::uint8_t, 1> byte{};
-        return recv(m_peer, byte.data(), byte.size(), MSG_DONTWAIT) == 0;
+        return recv(m_peer, byte.data(), byte.size(), MSG_DONTWAIT) < 0 && errno == EAGAIN;
+    }
+
+    /** Check that the connection closed its end of the socket, after any last packets. */
+    bool peer_sees_hangup() {
+        std::array<std::uint8_t, MTU> buffer{};
+        while (true) {
+            const ssize_t received = recv(m_peer, buffer.data(), buffer.size(), MSG_DONTWAIT);
+            if (received <= 0) {
+                return received == 0;
+            }
+        }
     }
 
     FakeHandler handler;
     std::shared_ptr<Connection> connection;
+    std::unique_ptr<TlsSession> client;
 
   private:
+    /** Pass every packet the device has sent to the configurator's session. */
+    void receive_into_client() {
+        std::array<std::uint8_t, MTU> buffer{};
+        ssize_t received = 0;
+        while ((received = recv(m_peer, buffer.data(), buffer.size(), MSG_DONTWAIT)) > 0) {
+            client->receive(std::span(buffer.data(), static_cast<std::size_t>(received)));
+        }
+    }
+
     sd_event* m_event = nullptr;
     int m_peer = -1;
 };
@@ -125,6 +202,7 @@ Configure make_configure() {
 }
 
 TEST_F(ConnectionTest, PassesConfigureAndSendsTheReply) {
+    ASSERT_EQ(handshake(), 1);
     send_message(make_configure());
     run_loop();
 
@@ -135,13 +213,15 @@ TEST_F(ConnectionTest, PassesConfigureAndSendsTheReply) {
 }
 
 TEST_F(ConnectionTest, PassesItselfAsTheSession) {
+    ASSERT_EQ(handshake(), 1);
     send_message(GetResult{7});
     run_loop();
 
     EXPECT_EQ(handler.last_session.lock(), connection);
 }
 
-TEST_F(ConnectionTest, PassesEachPacketAsOneRequest) {
+TEST_F(ConnectionTest, PassesEachRecordAsOneRequest) {
+    ASSERT_EQ(handshake(), 1);
     send_message(GetResult{7});
     send_message(Acknowledge{7});
     run_loop();
@@ -151,8 +231,35 @@ TEST_F(ConnectionTest, PassesEachPacketAsOneRequest) {
     EXPECT_EQ(handler.requests[1], Message(Acknowledge{7}));
 }
 
-TEST_F(ConnectionTest, ClosesOnMalformedPacket) {
-    send_packet({0xFF, 0x00});
+TEST_F(ConnectionTest, ClosesForAnotherSecret) {
+    client = make_client(make_key(OTHER_SECRET_HEX));
+
+    EXPECT_LT(handshake(), 0);
+    EXPECT_FALSE(connection->is_open());
+    EXPECT_TRUE(peer_sees_hangup());
+}
+
+TEST_F(ConnectionTest, RejectsAPlaintextRequest) {
+    std::array<std::uint8_t, 64> buffer{};
+    const auto size = hop::provisioning::encode(GetResult{7}, buffer);
+    send_raw_packet({buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(*size)});
+    run_loop();
+
+    EXPECT_TRUE(handler.requests.empty());
+    EXPECT_FALSE(connection->is_open());
+    EXPECT_TRUE(peer_sees_hangup());
+}
+
+TEST_F(ConnectionTest, SendsNoReplyBeforeTheHandshake) {
+    connection->send(Accepted{42});
+
+    EXPECT_TRUE(peer_received_nothing());
+    EXPECT_TRUE(connection->is_open());
+}
+
+TEST_F(ConnectionTest, ClosesOnMalformedMessage) {
+    ASSERT_EQ(handshake(), 1);
+    send_record({0xFF, 0x00});
     run_loop();
 
     EXPECT_TRUE(handler.requests.empty());
@@ -161,6 +268,7 @@ TEST_F(ConnectionTest, ClosesOnMalformedPacket) {
 }
 
 TEST_F(ConnectionTest, ClosesOnMessageThatIsNotARequest) {
+    ASSERT_EQ(handshake(), 1);
     send_message(Accepted{42});
     run_loop();
 
@@ -170,7 +278,7 @@ TEST_F(ConnectionTest, ClosesOnMessageThatIsNotARequest) {
 }
 
 TEST_F(ConnectionTest, ClosesOnPacketLongerThanTheMtu) {
-    send_packet(std::vector<std::uint8_t>(MTU + 1, 0));
+    send_raw_packet(std::vector<std::uint8_t>(MTU + 1, 0));
     run_loop();
 
     EXPECT_TRUE(handler.requests.empty());
@@ -185,6 +293,7 @@ TEST_F(ConnectionTest, ClosesWhenThePeerLeaves) {
 }
 
 TEST_F(ConnectionTest, NeverSendsARequest) {
+    ASSERT_EQ(handshake(), 1);
     connection->send(GetResult{42});
 
     EXPECT_EQ(receive_reply(), std::nullopt);
@@ -192,7 +301,8 @@ TEST_F(ConnectionTest, NeverSendsARequest) {
 }
 
 TEST_F(ConnectionTest, DropsRepliesAfterClosing) {
-    send_packet({0xFF});
+    ASSERT_EQ(handshake(), 1);
+    send_record({0xFF});
     run_loop();
     ASSERT_FALSE(connection->is_open());
 

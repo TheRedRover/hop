@@ -17,15 +17,25 @@ namespace {
 
 /** Fits every reply: the largest is a Result with a 64-bit attempt ID and error code. */
 constexpr std::size_t REPLY_CAPACITY = 64;
+/** Fits every request: the largest is a Configure with a long WPA3 passphrase. */
+constexpr std::size_t REQUEST_CAPACITY = 256;
 
 } // namespace
 
 std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::size_t mtu,
+                                               const security::DeviceKey& key,
                                                provisioning::RequestHandler& handler, int& error) {
     std::shared_ptr<Connection> connection(new Connection(handler, mtu));
     error = watch_socket(event, &connection->m_source, fd,
                          event::io_handler<&Connection::on_readable>, connection.get());
     if (error < 0) {
+        return nullptr;
+    }
+
+    // Every connection starts a fresh TLS session, so nothing carries over from the last one.
+    connection->m_tls =
+        security::TlsSession::create(security::TlsRole::Server, key, *connection, error);
+    if (!connection->m_tls) {
         return nullptr;
     }
 
@@ -40,7 +50,7 @@ Connection::~Connection() {
 }
 
 void Connection::send(hop::provisioning::Message reply) {
-    if (!m_source) {
+    if (!m_source || !m_authenticated) {
         log::message(LOG_DEBUG, "Dropped a reply: the connection is closed");
         return;
     }
@@ -70,11 +80,8 @@ void Connection::send(hop::provisioning::Message reply) {
         return;
     }
 
-    // Replies are small, so a full send queue means the peer stopped reading.
-    const int fd = sd_event_source_get_io_fd(m_source);
-    const auto length = static_cast<ssize_t>(*size);
-    if (::send(fd, packet.data(), *size, MSG_DONTWAIT | MSG_NOSIGNAL) != length) {
-        log::failure("Cannot send a reply: ", -errno);
+    if (m_tls->send(std::span(packet.data(), *size)) < 0) {
+        log::message(LOG_ERR, "Closed the connection: cannot send a reply");
         close();
     }
 }
@@ -108,17 +115,79 @@ void Connection::on_readable(int fd) {
         return;
     }
 
-    auto message = hop::provisioning::decode(std::span(m_buffer.data(), length));
-    // The packet may hold a Wi-Fi password.
-    explicit_bzero(m_buffer.data(), length);
+    m_tls->receive(std::span(m_buffer.data(), length));
 
-    if (!message) {
-        log::message(LOG_WARNING, "Closed the connection: the packet is not a valid message");
-        close();
-        return;
+    if (!m_authenticated) {
+        const int state = m_tls->continue_handshake();
+        if (state < 0) {
+            log::failure("Closed the connection: the TLS handshake failed: ", state);
+            close();
+            return;
+        }
+
+        if (state == 0) {
+            return;
+        }
+
+        m_authenticated = true;
+        log::message(LOG_INFO, "Configurator authenticated");
     }
 
-    dispatch(std::move(*message));
+    read_messages();
+}
+
+void Connection::read_messages() {
+    std::array<std::uint8_t, REQUEST_CAPACITY> plaintext{};
+    // A request may close the connection, so stop then.
+    while (m_source) {
+        const int length = m_tls->read(plaintext);
+        if (length == 0) {
+            return;
+        }
+
+        if (length == -ECONNRESET) {
+            log::message(LOG_INFO, "Configurator ended the TLS session");
+            close();
+            return;
+        }
+
+        if (length < 0) {
+            log::failure("Closed the connection: cannot decrypt a message: ", length);
+            close();
+            return;
+        }
+
+        const auto size = static_cast<std::size_t>(length);
+        auto message = hop::provisioning::decode(std::span(plaintext.data(), size));
+        // The message may hold a Wi-Fi password.
+        explicit_bzero(plaintext.data(), size);
+
+        if (!message) {
+            log::message(LOG_WARNING, "Closed the connection: the record is not a valid message");
+            close();
+            return;
+        }
+
+        dispatch(std::move(*message));
+    }
+}
+
+int Connection::send_packet(std::span<const std::uint8_t> packet) {
+    if (!m_source) {
+        return -ENOTCONN;
+    }
+
+    // Packets are small, so a full send queue means the peer stopped reading.
+    const int fd = sd_event_source_get_io_fd(m_source);
+    const auto length = static_cast<ssize_t>(packet.size());
+    if (::send(fd, packet.data(), packet.size(), MSG_DONTWAIT | MSG_NOSIGNAL) != length) {
+        const int error = -errno;
+        log::failure("Cannot send to the configurator: ", error);
+        close();
+        return error;
+    }
+
+    return 0;
 }
 
 void Connection::dispatch(hop::provisioning::Message message) {

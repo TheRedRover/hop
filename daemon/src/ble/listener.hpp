@@ -2,6 +2,7 @@
 #define HOP_DAEMON_SRC_BLE_LISTENER_HPP
 
 #include "ble/connection.hpp"
+#include "hop/security/device_key.hpp"
 #include "provisioning/request_handler.hpp"
 #include <cstdint>
 #include <memory>
@@ -23,25 +24,29 @@ class Listener {
     /**
      * Bind and listen on the PSM and watch the socket on the event loop.
      *
+     * @param key The device ID and setup secret that key every TLS session. Must outlive the
+     *            listener.
      * @param handler Receives the requests of every connection. Must outlive the listener.
      * @param error Receives a negative errno value on failure, for example -EADDRINUSE.
      * @return The listener, or nullptr on error.
      */
     [[nodiscard]]
-    static std::unique_ptr<Listener> create(sd_event* event, provisioning::RequestHandler& handler,
-                                            int& error);
+    static std::unique_ptr<Listener> create(sd_event* event, const security::DeviceKey& key,
+                                            provisioning::RequestHandler& handler, int& error);
 
     Listener(const Listener&) = delete;
     Listener& operator=(const Listener&) = delete;
     ~Listener();
 
   private:
-    Listener(sd_event* event, provisioning::RequestHandler& handler);
+    Listener(sd_event* event, const security::DeviceKey& key,
+             provisioning::RequestHandler& handler);
 
     /** The listening socket has a pending connection: hand it to a Connection or close it. */
     void on_incoming(int fd);
 
     sd_event* m_event;
+    const security::DeviceKey& m_key;
     provisioning::RequestHandler& m_handler;
     /** Owns the listening socket. */
     sd_event_source* m_listening = nullptr;

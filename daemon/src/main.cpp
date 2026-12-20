@@ -2,10 +2,13 @@
 #include "ble/listener.hpp"
 #include "device/device_id_reader.hpp"
 #include "hop/log/log.hpp"
+#include "hop/security/device_key.hpp"
+#include "hop/security/setup_secret.hpp"
 #include "hop/transport/ble/local_name.hpp"
 #include "provisioning/controller.hpp"
 #include "storage/file_store.hpp"
 #include "wifi/network_manager.hpp"
+#include <cerrno>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +35,18 @@ std::optional<std::string> read_configured_device_id() {
     }
 
     return hop::daemon::device::read_device_id(file);
+}
+
+/** Read the setup secret from $CONFIGURATION_DIRECTORY/setup-secret. */
+std::optional<hop::security::Secret> read_configured_setup_secret(int& error) {
+    const char* directory = std::getenv("CONFIGURATION_DIRECTORY");
+    if (!directory) {
+        error = -ENOENT;
+        return std::nullopt;
+    }
+
+    const auto path = std::filesystem::path(directory) / "setup-secret";
+    return hop::security::read_setup_secret(path.c_str(), error);
 }
 
 /** Find the state file in $STATE_DIRECTORY. systemd sets the variable. */
@@ -84,6 +99,8 @@ using BusPtr = std::unique_ptr<sd_bus, BusCloser>;
  * and members are destroyed from the bottom up, so no member outlives what it refers to.
  */
 struct Daemon {
+    /** Keys every TLS session. */
+    hop::security::DeviceKey device_key;
     EventPtr event;
     /** Closed before the loop is released. */
     BusPtr bus;
@@ -92,7 +109,7 @@ struct Daemon {
     std::unique_ptr<LoopService> service;
     /** Uses the bus, the loop, the store and the service. */
     std::unique_ptr<hop::daemon::provisioning::Controller> controller;
-    /** Passes requests to the controller. */
+    /** Uses the setup secret and passes requests to the controller. */
     std::unique_ptr<hop::daemon::ble::Listener> listener;
     std::unique_ptr<hop::daemon::ble::Advertisement> advertisement;
 };
@@ -108,6 +125,14 @@ int main() {
         return EXIT_FAILURE;
     }
 
+    int error = 0;
+    auto setup_secret = read_configured_setup_secret(error);
+    if (!setup_secret) {
+        hop::log::failure(
+            "Cannot read the setup secret from $CONFIGURATION_DIRECTORY/setup-secret: ", error);
+        return EXIT_FAILURE;
+    }
+
     const auto state_file = find_state_file();
     if (!state_file) {
         hop::log::message(LOG_ERR, "Cannot find the state directory: $STATE_DIRECTORY is not set");
@@ -115,9 +140,10 @@ int main() {
     }
 
     Daemon daemon;
+    daemon.device_key = {*device_id, std::move(*setup_secret)};
 
     sd_event* raw_event = nullptr;
-    int error = sd_event_new(&raw_event);
+    error = sd_event_new(&raw_event);
     if (error < 0) {
         hop::log::failure("Cannot create the event loop: ", error);
         return EXIT_FAILURE;
@@ -185,7 +211,8 @@ int main() {
     }
 
     // Listen before advertising, so a configurator never finds a device it cannot reach.
-    daemon.listener = hop::daemon::ble::Listener::create(event, *daemon.controller, error);
+    daemon.listener =
+        hop::daemon::ble::Listener::create(event, daemon.device_key, *daemon.controller, error);
     if (!daemon.listener) {
         hop::log::failure("Cannot listen on the L2CAP channel: ", error);
         return EXIT_FAILURE;

@@ -42,15 +42,15 @@ int open_listening_socket() {
 
 } // namespace
 
-std::unique_ptr<Listener> Listener::create(sd_event* event, provisioning::RequestHandler& handler,
-                                           int& error) {
+std::unique_ptr<Listener> Listener::create(sd_event* event, const security::DeviceKey& key,
+                                           provisioning::RequestHandler& handler, int& error) {
     const int fd = open_listening_socket();
     if (fd < 0) {
         error = fd;
         return nullptr;
     }
 
-    std::unique_ptr<Listener> listener(new Listener(event, handler));
+    std::unique_ptr<Listener> listener(new Listener(event, key, handler));
     error = watch_socket(event, &listener->m_listening, fd,
                          event::io_handler<&Listener::on_incoming>, listener.get());
     if (error < 0) {
@@ -60,8 +60,9 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, provisioning::Reques
     return listener;
 }
 
-Listener::Listener(sd_event* event, provisioning::RequestHandler& handler)
-    : m_event(event), m_handler(handler) {}
+Listener::Listener(sd_event* event, const security::DeviceKey& key,
+                   provisioning::RequestHandler& handler)
+    : m_event(event), m_key(key), m_handler(handler) {}
 
 Listener::~Listener() {
     sd_event_source_disable_unref(m_listening);
@@ -100,9 +101,9 @@ void Listener::on_incoming(int fd) {
     // Replacing a closed connection releases it. The controller only holds a weak pointer, so
     // a late reply for the previous configurator is dropped.
     int error = 0;
-    m_connection = Connection::create(m_event, connection, mtu, m_handler, error);
+    m_connection = Connection::create(m_event, connection, mtu, m_key, m_handler, error);
     if (!m_connection) {
-        log::failure("Cannot watch the connection: ", error);
+        log::failure("Cannot start the connection: ", error);
         return;
     }
 
