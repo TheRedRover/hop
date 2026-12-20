@@ -7,6 +7,7 @@ add_executable(hop_daemon_tests
     provisioning/controller_test.cpp
     provisioning/describe_test.cpp
     wifi/failure_reason_test.cpp
+    wifi/network_manager_test.cpp
     wifi/profile_settings_test.cpp
 )
 target_compile_features(hop_daemon_tests PRIVATE cxx_std_20)

@@ -2,12 +2,21 @@
 #define HOP_DAEMON_SRC_WIFI_NETWORK_MANAGER_HPP
 
 #include "wifi/activation.hpp"
+#include <chrono>
 #include <memory>
 #include <string>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
 
 namespace hop::daemon::wifi {
+
+/** Time limits of a Wi-Fi connection. Tests shorten them. */
+struct Timeouts {
+    /** Longest wait from the request to an activated device with an address. */
+    std::chrono::microseconds connection = std::chrono::seconds(60);
+    /** How long a request for secrets may last before the passphrase counts as rejected. */
+    std::chrono::microseconds secrets_grace = std::chrono::seconds(2);
+};
 
 /**
  * Connect to Wi-Fi through the NetworkManager D-Bus API.
@@ -24,7 +33,8 @@ class NetworkManager final : public Activation {
      * @param error Receives a negative errno-style value on failure, -ENODEV without a Wi-Fi
      * device.
      */
-    static std::unique_ptr<NetworkManager> create(sd_bus* bus, sd_event* event, int& error);
+    static std::unique_ptr<NetworkManager> create(sd_bus* bus, sd_event* event, int& error,
+                                                  Timeouts timeouts = {});
 
     NetworkManager(const NetworkManager&) = delete;
     NetworkManager& operator=(const NetworkManager&) = delete;
@@ -39,7 +49,7 @@ class NetworkManager final : public Activation {
                       LookupFailure on_lookup_failed) override;
 
   private:
-    NetworkManager(sd_bus* bus, sd_event* event, std::string device);
+    NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts);
 
     static int on_activation_started(sd_bus_message* reply, void* userdata, sd_bus_error* error);
     static int on_profile_found(sd_bus_message* reply, void* userdata, sd_bus_error* error);
@@ -71,6 +81,7 @@ class NetworkManager final : public Activation {
     sd_event* m_event;
     /** Object path of the Wi-Fi device. */
     std::string m_device;
+    Timeouts m_timeouts;
 
     /** The completion of the running connection; empty when none runs. */
     Completion m_completion;

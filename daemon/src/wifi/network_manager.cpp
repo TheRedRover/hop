@@ -32,12 +32,6 @@ inline constexpr std::string_view PROFILE_INTERFACE =
 inline constexpr std::string_view INVALID_CONNECTION_ERROR =
     "org.freedesktop.NetworkManager.Settings.InvalidConnection";
 
-/** How long a request for secrets may last before the passphrase counts as rejected. */
-inline constexpr std::uint64_t SECRETS_GRACE_USEC = 2ULL * 1000 * 1000;
-
-/** Longest wait from the request to an activated device with an address. */
-inline constexpr std::uint64_t CONNECTION_TIMEOUT_USEC = 60ULL * 1000 * 1000;
-
 /** Read an object path property, blocking. */
 int get_path_property(sd_bus* bus, const std::string& path, std::string_view interface,
                       const char* name, std::string& value) {
@@ -84,7 +78,8 @@ int read_paths(sd_bus_message* message, std::vector<std::string>& paths) {
 
 } // namespace
 
-std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* event, int& error) {
+std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* event, int& error,
+                                                       Timeouts timeouts) {
     sd_bus_error bus_error = SD_BUS_ERROR_NULL;
     sd_bus_message* reply = nullptr;
 
@@ -123,11 +118,12 @@ std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* ev
     }
 
     log::message(LOG_DEBUG, "Wi-Fi device: ", device);
-    return std::unique_ptr<NetworkManager>(new NetworkManager(bus, event, std::move(device)));
+    return std::unique_ptr<NetworkManager>(
+        new NetworkManager(bus, event, std::move(device), timeouts));
 }
 
-NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device)
-    : m_bus(bus), m_event(event), m_device(std::move(device)) {}
+NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts)
+    : m_bus(bus), m_event(event), m_device(std::move(device)), m_timeouts(timeouts) {}
 
 NetworkManager::~NetworkManager() {
     sd_bus_slot_unref(m_call);
@@ -165,7 +161,7 @@ bool NetworkManager::start(ActivationId activation, hop::wifi::WifiCredentials c
 
     if (result >= 0) {
         result = sd_event_add_time_relative(m_event, &m_timer, CLOCK_MONOTONIC,
-                                            CONNECTION_TIMEOUT_USEC, 0, on_timeout, this);
+                                            m_timeouts.connection.count(), 0, on_timeout, this);
     }
 
     // The message is marked sensitive, so freeing it erases the passphrase.
@@ -280,7 +276,7 @@ void NetworkManager::check_device(sd_bus_message* reply) {
         // Still connecting: wait for the outcome as start() does.
         log::message(LOG_INFO, "Waiting for the interrupted Wi-Fi connection");
         result = sd_event_add_time_relative(m_event, &m_timer, CLOCK_MONOTONIC,
-                                            CONNECTION_TIMEOUT_USEC, 0, on_timeout, this);
+                                            m_timeouts.connection.count(), 0, on_timeout, this);
         if (result >= 0 && state == nm::NM_DEVICE_STATE_NEED_AUTH) {
             result = start_secrets_timer();
         }
@@ -395,7 +391,8 @@ int NetworkManager::on_saved(sd_bus_message* reply, void* userdata, sd_bus_error
 
 int NetworkManager::start_secrets_timer() {
     return sd_event_add_time_relative(m_event, &m_secrets_timer, CLOCK_MONOTONIC,
-                                      SECRETS_GRACE_USEC, 0, on_secrets_timeout, this);
+                                      m_timeouts.secrets_grace.count(), 0, on_secrets_timeout,
+                                      this);
 }
 
 int NetworkManager::on_secrets_timeout(sd_event_source*, std::uint64_t, void* userdata) {
