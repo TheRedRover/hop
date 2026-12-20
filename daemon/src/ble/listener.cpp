@@ -1,8 +1,8 @@
 #include "ble/listener.hpp"
-#include "ble/kernel_abi.hpp"
 #include "ble/socket_watch.hpp"
 #include "event/callback.hpp"
 #include "hop/log/log.hpp"
+#include "hop/transport/ble/kernel_abi.hpp"
 #include "hop/transport/ble/l2cap.hpp"
 #include <array>
 #include <cerrno>
@@ -13,6 +13,8 @@
 
 namespace hop::daemon::ble {
 namespace {
+
+namespace kernel = hop::transport::ble::kernel;
 
 /** Format a device address as AA:BB:CC:DD:EE:FF. */
 std::string format_address(const kernel::bdaddr_t& address) {

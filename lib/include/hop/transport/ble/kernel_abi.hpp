@@ -1,16 +1,16 @@
-#ifndef HOP_DAEMON_SRC_BLE_KERNEL_ABI_HPP
-#define HOP_DAEMON_SRC_BLE_KERNEL_ABI_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_KERNEL_ABI_HPP
+#define HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_KERNEL_ABI_HPP
 
 #include <cstdint>
 #include <sys/socket.h>
 
 /**
- * The part of the Linux Bluetooth socket ABI that hopd uses, as defined in the kernel's
+ * The part of the Linux Bluetooth socket ABI that HOP uses, as defined in the kernel's
  * include/net/bluetooth/bluetooth.h and l2cap.h. libbluetooth-dev ships the same definitions,
- * but hopd needs only these few. Names follow the kernel. glibc already defines AF_BLUETOOTH
+ * but HOP needs only these few. Names follow the kernel. glibc already defines AF_BLUETOOTH
  * and SOL_BLUETOOTH in <sys/socket.h>.
  */
-namespace hop::daemon::ble::kernel {
+namespace hop::transport::ble::kernel {
 
 inline constexpr int BTPROTO_L2CAP = 0;
 
@@ -42,6 +42,6 @@ struct sockaddr_l2 {
     std::uint8_t l2_bdaddr_type;
 };
 
-} // namespace hop::daemon::ble::kernel
+} // namespace hop::transport::ble::kernel
 
-#endif // HOP_DAEMON_SRC_BLE_KERNEL_ABI_HPP
+#endif // HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_KERNEL_ABI_HPP
