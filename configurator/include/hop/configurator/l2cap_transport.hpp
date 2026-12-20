@@ -4,6 +4,8 @@
 #include "hop/configurator/transport.hpp"
 #include "hop/transport/ble/address.hpp"
 #include <chrono>
+#include <cstddef>
+#include <limits>
 #include <memory>
 
 namespace hop::configurator {
@@ -21,8 +23,12 @@ class L2capTransport final : public Transport {
     static std::unique_ptr<L2capTransport> create(const hop::transport::ble::Address& address,
                                                   std::chrono::milliseconds timeout, int& error);
 
-    /** Take ownership of a connected blocking packet socket. */
-    explicit L2capTransport(int fd);
+    /**
+     * Take ownership of a connected blocking packet socket.
+     *
+     * @param send_mtu The largest packet the device accepts.
+     */
+    explicit L2capTransport(int fd, std::size_t send_mtu = std::numeric_limits<std::size_t>::max());
     ~L2capTransport() override;
 
     L2capTransport(const L2capTransport&) = delete;
@@ -34,8 +40,13 @@ class L2capTransport final : public Transport {
     [[nodiscard]]
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout) override;
 
+    /** The send MTU, so that TLS splits its flights to fit it. */
+    [[nodiscard]]
+    std::size_t max_packet_size() const override;
+
   private:
     int m_fd;
+    std::size_t m_send_mtu;
 };
 
 } // namespace hop::configurator

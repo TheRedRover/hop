@@ -1,4 +1,5 @@
 #include "hop/security/tls_session.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <openssl/bio.h>
@@ -195,7 +196,19 @@ int TlsSession::send_queued() {
     }
 
     BIO_read(queued, bytes.data(), static_cast<int>(bytes.size()));
-    return m_peer.send_packet(bytes);
+
+    // TLS is a byte stream, so the peer can take a flight in pieces as small as its link needs.
+    const std::size_t limit = std::max<std::size_t>(m_peer.max_packet_size(), 1);
+    const std::span<const std::uint8_t> all(bytes);
+    for (std::size_t offset = 0; offset < all.size(); offset += limit) {
+        const int error =
+            m_peer.send_packet(all.subspan(offset, std::min(limit, all.size() - offset)));
+        if (error < 0) {
+            return error;
+        }
+    }
+
+    return 0;
 }
 
 bool TlsSession::has_forward_secrecy() const {

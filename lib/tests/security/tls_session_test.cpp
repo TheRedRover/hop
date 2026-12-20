@@ -1,5 +1,6 @@
 #include "hop/security/tls_session.hpp"
 #include "test_support.hpp"
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <gtest/gtest.h>
@@ -150,6 +151,41 @@ TEST_F(TlsSessionTest, RejectsAServerThatSkipsThePsk) {
 
     EXPECT_EQ(state, -EPROTO);
     EXPECT_EQ(client->send(bytes_of("p4ssphrase")), -EPROTO);
+}
+
+TEST_F(TlsSessionTest, SplitsPacketsToFitThePeer) {
+    // The smallest MTU an LE L2CAP channel may have.
+    constexpr std::size_t SMALLEST_MTU = 23;
+    client_outbox.limit = SMALLEST_MTU;
+    server_outbox.limit = SMALLEST_MTU;
+    std::size_t largest = 0;
+    const auto note_sizes = [&largest](const Outbox& outbox) {
+        for (const Packet& packet : outbox.packets) {
+            largest = std::max(largest, packet.size());
+        }
+    };
+
+    Outcome outcome{client->continue_handshake(), 0};
+    for (int flight = 0; flight < 4 && (outcome.client != 1 || outcome.server != 1); ++flight) {
+        note_sizes(client_outbox);
+        client_outbox.deliver_to(*server);
+        outcome.server = server->continue_handshake();
+        note_sizes(server_outbox);
+        server_outbox.deliver_to(*client);
+        outcome.client = client->continue_handshake();
+    }
+
+    ASSERT_EQ(outcome.client, 1);
+    ASSERT_EQ(outcome.server, 1);
+
+    const std::string message(200, 'm');
+    ASSERT_EQ(client->send(bytes_of(message)), 0);
+    note_sizes(client_outbox);
+    client_outbox.deliver_to(*server);
+
+    std::array<std::uint8_t, 256> buffer{};
+    EXPECT_EQ(server->read(buffer), 200);
+    EXPECT_EQ(largest, SMALLEST_MTU);
 }
 
 TEST_F(TlsSessionTest, RefusesToSendBeforeTheHandshake) {

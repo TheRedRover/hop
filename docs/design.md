@@ -88,6 +88,12 @@ use the socket directly. One accepted connection is the single active writer.
 the channel MTU, or the rest of the packet is lost. The socket requests
 `BT_SECURITY_LOW` so the kernel never starts pairing.
 
+A packet may not exceed the peer's MTU, 672 bytes by default and at least 23.
+TLS handshake flights can: OpenSSL 3.5 adds a hybrid ML-KEM key share by
+default, and its ClientHello grows to 1507 bytes, against 272 with OpenSSL 3.0.
+TLS is a byte stream, so each side splits its output to the peer's send MTU
+(`BT_SNDMTU`) and the receiver joins the pieces.
+
 A Linux client must bind its socket to an LE address type before `connect()`.
 The kernel picks the framing from the source address: an unbound socket opens
 the channel but sends packets without the SDU length field, and the device

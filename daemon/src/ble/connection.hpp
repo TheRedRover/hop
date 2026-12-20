@@ -43,14 +43,15 @@ class Connection final : public provisioning::Session,
     /**
      * Take a connected SOCK_SEQPACKET socket and watch it on the event loop.
      *
-     * @param mtu The largest packet the peer may send.
+     * @param receive_mtu The largest packet the peer may send.
+     * @param send_mtu The largest packet the peer accepts. Longer TLS flights are split.
      * @param key The device ID and setup secret that every configurator must prove.
      * @param error Receives a negative errno value on failure. fd is closed then.
      * @return The connection, or nullptr on error.
      */
     [[nodiscard]]
-    static std::shared_ptr<Connection> create(sd_event* event, int fd, std::size_t mtu,
-                                              const security::DeviceKey& key,
+    static std::shared_ptr<Connection> create(sd_event* event, int fd, std::size_t receive_mtu,
+                                              std::size_t send_mtu, const security::DeviceKey& key,
                                               provisioning::RequestHandler& handler, int& error,
                                               ConnectionTimeouts timeouts = {});
 
@@ -66,7 +67,8 @@ class Connection final : public provisioning::Session,
     bool is_open() const noexcept;
 
   private:
-    Connection(provisioning::RequestHandler& handler, std::size_t mtu, ConnectionTimeouts timeouts);
+    Connection(provisioning::RequestHandler& handler, std::size_t receive_mtu, std::size_t send_mtu,
+               ConnectionTimeouts timeouts);
 
     /** The event loop reports a packet: pass it to TLS, then to the handshake or the reader. */
     void on_readable(int fd);
@@ -77,6 +79,10 @@ class Connection final : public provisioning::Session,
     /** TLS sends a packet to the configurator. Closes the connection if it cannot be sent. */
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
+
+    /** The send MTU, so that TLS splits its flights to fit it. */
+    [[nodiscard]]
+    std::size_t max_packet_size() const override;
 
     /** Give an authenticated configurator the full idle time again after a packet. */
     void restart_idle_timer();
@@ -102,6 +108,7 @@ class Connection final : public provisioning::Session,
     sd_event_source* m_timer = nullptr;
     /** One byte longer than the MTU, so a longer packet shows up as an overflow. */
     std::vector<std::uint8_t> m_buffer;
+    std::size_t m_send_mtu;
 };
 
 } // namespace hop::daemon::ble

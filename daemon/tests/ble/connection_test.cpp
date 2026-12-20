@@ -1,5 +1,6 @@
 #include "ble/connection.hpp"
 #include "test_support.hpp"
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -72,7 +73,7 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
     }
 
     /** Replace the connection with a new one, from a new configurator. */
-    void connect(ConnectionTimeouts timeouts = {}) {
+    void connect(ConnectionTimeouts timeouts = {}, std::size_t send_mtu = MTU) {
         connection.reset();
         if (m_peer >= 0) {
             close(m_peer);
@@ -83,7 +84,8 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         m_peer = fds[1];
 
         int error = 0;
-        connection = Connection::create(m_event, fds[0], MTU, make_key(), handler, error, timeouts);
+        connection = Connection::create(m_event, fds[0], MTU, send_mtu, make_key(), handler, error,
+                                        timeouts);
         ASSERT_NE(connection, nullptr) << error;
         client = make_client();
     }
@@ -193,6 +195,8 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
 
     FakeHandler handler;
     std::shared_ptr<Connection> connection;
+    /** The largest packet the device has sent so far. */
+    std::size_t largest_device_packet = 0;
     std::unique_ptr<TlsSession> client;
 
   private:
@@ -201,7 +205,9 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         std::array<std::uint8_t, MTU> buffer{};
         ssize_t received = 0;
         while ((received = recv(m_peer, buffer.data(), buffer.size(), MSG_DONTWAIT)) > 0) {
-            client->receive(std::span(buffer.data(), static_cast<std::size_t>(received)));
+            const auto length = static_cast<std::size_t>(received);
+            largest_device_packet = std::max(largest_device_packet, length);
+            client->receive(std::span(buffer.data(), length));
         }
     }
 
@@ -376,6 +382,19 @@ TEST_F(ConnectionTest, RestartsTheIdleTimeoutOnEveryReply) {
     wait(milliseconds(250));
 
     EXPECT_TRUE(connection->is_open());
+}
+
+TEST_F(ConnectionTest, SplitsPacketsToFitTheConfigurator) {
+    // The smallest MTU an LE L2CAP channel may have.
+    constexpr std::size_t SMALLEST_MTU = 23;
+    connect({}, SMALLEST_MTU);
+
+    ASSERT_EQ(handshake(), 1);
+    send_message(make_configure());
+    run_loop();
+
+    EXPECT_EQ(receive_reply(), Message(Accepted{42}));
+    EXPECT_EQ(largest_device_packet, SMALLEST_MTU);
 }
 
 } // namespace

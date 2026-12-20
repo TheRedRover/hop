@@ -89,6 +89,15 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
         return nullptr;
     }
 
+    std::uint16_t send_mtu = 0;
+    socklen_t send_mtu_length = sizeof(send_mtu);
+    if (getsockopt(fd, SOL_BLUETOOTH, kernel::BT_SNDMTU, &send_mtu, &send_mtu_length) < 0) {
+        error = -errno;
+        return nullptr;
+    }
+
+    transport->m_send_mtu = send_mtu;
+
     // Later calls block. receive_packet() still waits with a timeout.
     const int flags = fcntl(fd, F_GETFL);
     if (flags < 0 || fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) < 0) {
@@ -100,10 +109,14 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
     return transport;
 }
 
-L2capTransport::L2capTransport(int fd) : m_fd(fd) {}
+L2capTransport::L2capTransport(int fd, std::size_t send_mtu) : m_fd(fd), m_send_mtu(send_mtu) {}
 
 L2capTransport::~L2capTransport() {
     close(m_fd);
+}
+
+std::size_t L2capTransport::max_packet_size() const {
+    return m_send_mtu;
 }
 
 int L2capTransport::send_packet(std::span<const std::uint8_t> packet) {

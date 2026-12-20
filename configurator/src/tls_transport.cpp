@@ -6,7 +6,7 @@
 namespace hop::configurator {
 namespace {
 
-/** Larger than any packet the device sends: its handshake flight is about 225 bytes. */
+/** Larger than any packet the device sends: it splits its flights to the default MTU of 672. */
 constexpr std::size_t PACKET_CAPACITY = 1024;
 
 } // namespace

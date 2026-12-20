@@ -90,9 +90,11 @@ void Listener::on_incoming(int fd) {
         return;
     }
 
-    std::uint16_t mtu = 0;
-    socklen_t mtu_length = sizeof(mtu);
-    if (getsockopt(connection, SOL_BLUETOOTH, kernel::BT_RCVMTU, &mtu, &mtu_length) < 0) {
+    std::uint16_t receive_mtu = 0;
+    std::uint16_t send_mtu = 0;
+    socklen_t mtu_length = sizeof(receive_mtu);
+    if (getsockopt(connection, SOL_BLUETOOTH, kernel::BT_RCVMTU, &receive_mtu, &mtu_length) < 0 ||
+        getsockopt(connection, SOL_BLUETOOTH, kernel::BT_SNDMTU, &send_mtu, &mtu_length) < 0) {
         log::failure("Cannot read the connection MTU: ", -errno);
         close(connection);
         return;
@@ -101,7 +103,8 @@ void Listener::on_incoming(int fd) {
     // Replacing a closed connection releases it. The controller only holds a weak pointer, so
     // a late reply for the previous configurator is dropped.
     int error = 0;
-    m_connection = Connection::create(m_event, connection, mtu, m_key, m_handler, error);
+    m_connection =
+        Connection::create(m_event, connection, receive_mtu, send_mtu, m_key, m_handler, error);
     if (!m_connection) {
         log::failure("Cannot start the connection: ", error);
         return;

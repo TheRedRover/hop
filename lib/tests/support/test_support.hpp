@@ -7,6 +7,7 @@
 #include "hop/transport/packet_sink.hpp"
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,6 +46,11 @@ class Outbox final : public transport::PacketSink {
         return 0;
     }
 
+    [[nodiscard]]
+    std::size_t max_packet_size() const override {
+        return limit;
+    }
+
     /** Hand every collected packet to another session. */
     void deliver_to(security::TlsSession& peer) {
         for (const Packet& packet : packets) {
@@ -55,6 +61,8 @@ class Outbox final : public transport::PacketSink {
     }
 
     std::deque<Packet> packets;
+    /** The largest packet the peer accepts. */
+    std::size_t limit = std::numeric_limits<std::size_t>::max();
 };
 
 } // namespace hop::test

@@ -13,11 +13,12 @@
 
 namespace hop::daemon::ble {
 
-std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::size_t mtu,
-                                               const security::DeviceKey& key,
+std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::size_t receive_mtu,
+                                               std::size_t send_mtu, const security::DeviceKey& key,
                                                provisioning::RequestHandler& handler, int& error,
                                                ConnectionTimeouts timeouts) {
-    std::shared_ptr<Connection> connection(new Connection(handler, mtu, timeouts));
+    std::shared_ptr<Connection> connection(
+        new Connection(handler, receive_mtu, send_mtu, timeouts));
     error = watch_socket(event, &connection->m_source, fd,
                          event::io_handler<&Connection::on_readable>, connection.get());
     if (error < 0) {
@@ -42,9 +43,9 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::siz
     return connection;
 }
 
-Connection::Connection(provisioning::RequestHandler& handler, std::size_t mtu,
-                       ConnectionTimeouts timeouts)
-    : m_handler(handler), m_timeouts(timeouts), m_buffer(mtu + 1) {}
+Connection::Connection(provisioning::RequestHandler& handler, std::size_t receive_mtu,
+                       std::size_t send_mtu, ConnectionTimeouts timeouts)
+    : m_handler(handler), m_timeouts(timeouts), m_buffer(receive_mtu + 1), m_send_mtu(send_mtu) {}
 
 Connection::~Connection() {
     close();
@@ -182,6 +183,10 @@ int Connection::send_packet(std::span<const std::uint8_t> packet) {
 
     restart_idle_timer();
     return 0;
+}
+
+std::size_t Connection::max_packet_size() const {
+    return m_send_mtu;
 }
 
 void Connection::restart_idle_timer() {
