@@ -1,17 +1,25 @@
 // hop-cli: a command-line configurator for one device. Run "hop-cli -h" for the usage.
 //
-// The passphrase comes from stdin so that it never appears in a command line.
+// The passphrase comes from stdin and the setup secret from a file, so that neither appears in a
+// command line.
 
 #include "hop/configurator/client.hpp"
 #include "hop/configurator/l2cap_transport.hpp"
+#include "hop/configurator/tls_transport.hpp"
 #include "hop/detail/overloaded.hpp"
+#include "hop/device/device_id.hpp"
+#include "hop/security/setup_secret.hpp"
+#include <array>
+#include <cerrno>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <iostream>
 #include <string.h>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 #include <utility>
 #include <variant>
 
@@ -19,23 +27,28 @@ namespace {
 
 using hop::configurator::Client;
 using hop::configurator::L2capTransport;
+using hop::configurator::TlsTransport;
 using hop::provisioning::AttemptId;
 using hop::provisioning::Message;
 using namespace std::chrono_literals;
 
 /** How long a device that is in range takes to accept the connection. */
 constexpr auto CONNECT_TIMEOUT = 10s;
+/** Three handshake flights of a few hundred bytes each. */
+constexpr auto HANDSHAKE_TIMEOUT = 10s;
 /** Longer than the 60 s Wi-Fi connection timeout on the device. */
 constexpr auto REPLY_TIMEOUT = 90s;
 
 constexpr std::string_view SYNOPSIS =
-    "usage: hop-cli configure <address> <attempt-id> <ssid> wpa2|wpa3 < <passphrase-file>\n"
-    "       hop-cli get-result <address> <attempt-id>\n"
-    "       hop-cli acknowledge <address> <attempt-id>\n"
+    "usage: hop-cli configure <address> <device-id> <secret-file> <attempt-id> <ssid> wpa2|wpa3\n"
+    "                         < <passphrase-file>\n"
+    "       hop-cli get-result <address> <device-id> <secret-file> <attempt-id>\n"
+    "       hop-cli acknowledge <address> <device-id> <secret-file> <attempt-id>\n"
     "       hop-cli -h | --help\n";
 
 constexpr std::string_view DESCRIPTION = R"(
-Set up Wi-Fi on a HOP device over Bluetooth LE.
+Set up Wi-Fi on a HOP device over Bluetooth LE. Every command runs over a TLS session keyed by
+the setup secret of the device.
 
 Commands:
   configure    Send the Wi-Fi settings and wait for the result.
@@ -43,11 +56,14 @@ Commands:
   acknowledge  Confirm a successful result, so the device closes setup.
 
 Operands:
-  <address>     Bluetooth address of the device, such as B8:27:EB:D6:41:8F.
-  <attempt-id>  Decimal attempt ID. Use a new one for every configure.
-  <ssid>        Network name, 1 to 32 bytes.
-  wpa2          WPA2/WPA3 Personal, passphrase of 8 to 63 printable ASCII characters.
-  wpa3          WPA3 Personal only, passphrase of printable ASCII characters.
+  <address>      Bluetooth address of the device, such as B8:27:EB:D6:41:8F.
+  <device-id>    ID of the device, such as A7F3B291. It names the setup secret.
+  <secret-file>  File that holds the setup secret of the device as 64 hex digits.
+                 Keep it readable only by you.
+  <attempt-id>   Decimal attempt ID. Use a new one for every configure.
+  <ssid>         Network name, 1 to 32 bytes.
+  wpa2           WPA2/WPA3 Personal, passphrase of 8 to 63 printable ASCII characters.
+  wpa3           WPA3 Personal only, passphrase of printable ASCII characters.
 
 Input:
   configure reads the passphrase from the first line of standard input.
@@ -62,7 +78,7 @@ Output:
 
 Exit status:
   0  The device reported success, or acknowledge was sent.
-  1  The device reported a failure or an error, or the connection failed.
+  1  The device reported a failure or an error, or the connection or the TLS session failed.
   2  Invalid usage.
 )";
 
@@ -90,11 +106,11 @@ int fail(const char* step, int error) {
 /** Count the operands a command takes, or return 0 for an unknown command. */
 int operand_count(std::string_view command) {
     if (command == "configure") {
-        return 4;
+        return 6;
     }
 
     if (command == "get-result" || command == "acknowledge") {
-        return 2;
+        return 4;
     }
 
     return 0;
@@ -109,6 +125,32 @@ std::optional<AttemptId> parse_attempt_id(std::string_view text) {
     }
 
     return id;
+}
+
+/** Read the setup secret from the first line of a file. */
+std::optional<hop::security::Secret> read_setup_secret(const char* path, int& error) {
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        error = -errno;
+        return std::nullopt;
+    }
+
+    // Read into a fixed buffer, so the secret is not copied around, and wipe it afterwards.
+    std::array<char, 128> text{};
+    const ssize_t length = read(fd, text.data(), text.size());
+    error = length < 0 ? -errno : 0;
+    close(fd);
+
+    std::string_view line(text.data(), length > 0 ? static_cast<std::size_t>(length) : 0);
+    line = line.substr(0, line.find_first_of("\r\n"));
+
+    auto secret = hop::security::parse_setup_secret(line);
+    explicit_bzero(text.data(), text.size());
+    if (!secret && error == 0) {
+        error = -EINVAL;
+    }
+
+    return secret;
 }
 
 /** Print one reply and tell whether it ends the attempt. */
@@ -183,29 +225,50 @@ int main(int argc, char** argv) {
         return usage_error("wrong number of operands for ", command);
     }
 
-    const auto attempt_id = parse_attempt_id(argv[3]);
+    const auto address = hop::transport::ble::parse_address(argv[2]);
+    if (!address) {
+        return usage_error("invalid address: ", argv[2]);
+    }
+
+    const std::string_view device_id = argv[3];
+    if (!hop::device::is_valid_id(device_id)) {
+        return usage_error("invalid device ID: ", device_id);
+    }
+
+    const auto attempt_id = parse_attempt_id(argv[5]);
     if (!attempt_id) {
-        return usage_error("invalid attempt ID: ", argv[3]);
+        return usage_error("invalid attempt ID: ", argv[5]);
     }
 
     const bool configure = command == "configure";
     const bool get_result = command == "get-result";
     const bool acknowledge = command == "acknowledge";
 
-    const std::string_view mode = configure ? argv[5] : "";
+    const std::string_view mode = configure ? argv[7] : "";
     if (configure && mode != "wpa2" && mode != "wpa3") {
         return usage_error("unknown security mode: ", mode);
     }
 
-    const auto address = hop::transport::ble::parse_address(argv[2]);
-    if (!address) {
-        return usage_error("invalid address: ", argv[2]);
+    int error = 0;
+    const auto psk = read_setup_secret(argv[4], error);
+    if (!psk) {
+        return fail("cannot read the setup secret", error);
     }
 
-    int error = 0;
-    auto transport = L2capTransport::create(*address, CONNECT_TIMEOUT, error);
-    if (!transport) {
+    auto channel = L2capTransport::create(*address, CONNECT_TIMEOUT, error);
+    if (!channel) {
         return fail("cannot connect to the device", error);
+    }
+
+    auto transport =
+        TlsTransport::create(std::move(channel), device_id, *psk, HANDSHAKE_TIMEOUT, error);
+    if (!transport) {
+        if (error == -EPROTO) {
+            std::fputs("hop-cli: the device rejected the device ID or the setup secret\n", stderr);
+            return 1;
+        }
+
+        return fail("cannot set up the TLS session", error);
     }
 
     Client client(std::move(transport));
@@ -227,7 +290,7 @@ int main(int argc, char** argv) {
                                          : hop::wifi::PersonalSecurity::Wpa2Wpa3;
     hop::provisioning::Configure request{
         *attempt_id,
-        {argv[4], hop::wifi::PersonalAuth(std::move(passphrase), security)},
+        {argv[6], hop::wifi::PersonalAuth(std::move(passphrase), security)},
     };
 
     error = client.send(request);
