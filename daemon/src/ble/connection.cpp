@@ -24,10 +24,19 @@ constexpr std::size_t REQUEST_CAPACITY = 256;
 
 std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::size_t mtu,
                                                const security::DeviceKey& key,
-                                               provisioning::RequestHandler& handler, int& error) {
-    std::shared_ptr<Connection> connection(new Connection(handler, mtu));
+                                               provisioning::RequestHandler& handler, int& error,
+                                               ConnectionTimeouts timeouts) {
+    std::shared_ptr<Connection> connection(new Connection(handler, mtu, timeouts));
     error = watch_socket(event, &connection->m_source, fd,
                          event::io_handler<&Connection::on_readable>, connection.get());
+    if (error < 0) {
+        return nullptr;
+    }
+
+    // A configurator that never finishes the handshake would block every other one.
+    error = sd_event_add_time_relative(
+        event, &connection->m_timer, CLOCK_MONOTONIC, timeouts.handshake.count(), 0,
+        event::time_handler<&Connection::on_timeout>, connection.get());
     if (error < 0) {
         return nullptr;
     }
@@ -42,8 +51,9 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::siz
     return connection;
 }
 
-Connection::Connection(provisioning::RequestHandler& handler, std::size_t mtu)
-    : m_handler(handler), m_buffer(mtu + 1) {}
+Connection::Connection(provisioning::RequestHandler& handler, std::size_t mtu,
+                       ConnectionTimeouts timeouts)
+    : m_handler(handler), m_timeouts(timeouts), m_buffer(mtu + 1) {}
 
 Connection::~Connection() {
     close();
@@ -115,6 +125,7 @@ void Connection::on_readable(int fd) {
         return;
     }
 
+    restart_idle_timer();
     m_tls->receive(std::span(m_buffer.data(), length));
 
     if (!m_authenticated) {
@@ -130,6 +141,7 @@ void Connection::on_readable(int fd) {
         }
 
         m_authenticated = true;
+        restart_idle_timer();
         log::message(LOG_INFO, "Configurator authenticated");
     }
 
@@ -187,7 +199,31 @@ int Connection::send_packet(std::span<const std::uint8_t> packet) {
         return error;
     }
 
+    restart_idle_timer();
     return 0;
+}
+
+void Connection::restart_idle_timer() {
+    // The handshake keeps its own deadline, so a slow trickle of packets cannot extend it.
+    if (!m_authenticated || !m_timer) {
+        return;
+    }
+
+    const int result = sd_event_source_set_time_relative(m_timer, m_timeouts.idle.count());
+    if (result < 0) {
+        log::failure("Closed the connection: cannot restart the idle timer: ", result);
+        close();
+    }
+}
+
+void Connection::on_timeout() {
+    if (m_authenticated) {
+        log::message(LOG_WARNING, "Closed the connection: the configurator fell silent");
+    } else {
+        log::message(LOG_WARNING, "Closed the connection: the TLS handshake took too long");
+    }
+
+    close();
 }
 
 void Connection::dispatch(hop::provisioning::Message message) {
@@ -212,6 +248,7 @@ void Connection::dispatch(hop::provisioning::Message message) {
 
 void Connection::close() {
     m_source = sd_event_source_disable_unref(m_source);
+    m_timer = sd_event_source_disable_unref(m_timer);
 }
 
 } // namespace hop::daemon::ble

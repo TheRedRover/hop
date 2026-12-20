@@ -6,6 +6,7 @@
 #include "hop/transport/packet_sink.hpp"
 #include "provisioning/request_handler.hpp"
 #include "provisioning/session.hpp"
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -14,15 +15,26 @@
 
 namespace hop::daemon::ble {
 
+/** Time limits of a configurator connection. Tests shorten them. */
+struct ConnectionTimeouts {
+    /** Longest time from accepting the connection to a finished handshake. */
+    std::chrono::microseconds handshake = std::chrono::seconds(10);
+    /**
+     * Longest time without a packet in either direction once authenticated. It outlasts a Wi-Fi
+     * attempt, during which the configurator silently waits for the result.
+     */
+    std::chrono::microseconds idle = std::chrono::seconds(90);
+};
+
 /**
  * One configurator connection on a packet socket, protected by TLS.
  *
  * The packets carry a TLS session. Only after its handshake does the connection decrypt
  * provisioning messages, one per TLS record. Requests go to the handler together with this
  * connection, which then carries the encrypted replies. The connection closes its socket when
- * the handshake fails, the peer leaves, sends something that is not a request, or stops reading
- * replies. The object stays alive after that and drops later replies, so the owner decides when
- * to release it.
+ * the handshake fails or takes too long, the peer leaves, falls silent, sends something that is
+ * not a request, or stops reading replies. The object stays alive after that and drops later
+ * replies, so the owner decides when to release it.
  */
 class Connection final : public provisioning::Session,
                          public hop::transport::PacketSink,
@@ -39,7 +51,8 @@ class Connection final : public provisioning::Session,
     [[nodiscard]]
     static std::shared_ptr<Connection> create(sd_event* event, int fd, std::size_t mtu,
                                               const security::DeviceKey& key,
-                                              provisioning::RequestHandler& handler, int& error);
+                                              provisioning::RequestHandler& handler, int& error,
+                                              ConnectionTimeouts timeouts = {});
 
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
@@ -53,7 +66,7 @@ class Connection final : public provisioning::Session,
     bool is_open() const noexcept;
 
   private:
-    Connection(provisioning::RequestHandler& handler, std::size_t mtu);
+    Connection(provisioning::RequestHandler& handler, std::size_t mtu, ConnectionTimeouts timeouts);
 
     /** The event loop reports a packet: pass it to TLS, then to the handshake or the reader. */
     void on_readable(int fd);
@@ -65,10 +78,16 @@ class Connection final : public provisioning::Session,
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
 
+    /** Give an authenticated configurator the full idle time again after a packet. */
+    void restart_idle_timer();
+
+    /** The timer reports that the handshake took too long or the configurator fell silent. */
+    void on_timeout();
+
     /** Pass a request to the handler, or close the connection for any other message. */
     void dispatch(hop::provisioning::Message message);
 
-    /** Close the socket. Later replies are dropped. */
+    /** Close the socket and stop the timer. Later replies are dropped. */
     void close();
 
     provisioning::RequestHandler& m_handler;
@@ -76,8 +95,11 @@ class Connection final : public provisioning::Session,
     std::unique_ptr<security::TlsSession> m_tls;
     /** Set once the handshake has proven that the peer holds the setup secret. */
     bool m_authenticated = false;
+    ConnectionTimeouts m_timeouts;
     /** Owns the socket, or is null once the connection is closed. */
     sd_event_source* m_source = nullptr;
+    /** Runs the handshake timeout, then the idle timeout. Null once the connection is closed. */
+    sd_event_source* m_timer = nullptr;
     /** One byte longer than the MTU, so a longer packet shows up as an overflow. */
     std::vector<std::uint8_t> m_buffer;
 };

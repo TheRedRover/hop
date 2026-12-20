@@ -118,8 +118,11 @@ sees each disconnect and accepts the next connection.
 
 **Known issue:** after a malformed packet the laptop kernel closes the channel,
 but the accepted socket reports neither data nor a hangup. The dead connection
-then blocks every later configurator. `hopd` will close a connection that
-stays silent too long (see C).
+then blocks every later configurator. `hopd` therefore closes a connection
+whose TLS handshake has not finished 10 s after it was accepted, or that has
+sent and received nothing for 90 s once authenticated. The idle limit outlasts
+the 60 s Wi-Fi attempt, during which the configurator waits silently for the
+result.
 
 **Verified (`hopd` on the Pi, `hop-cli` on the laptop):** a full attempt
 over LE CoC without pairing. `GetResult` before any attempt gets

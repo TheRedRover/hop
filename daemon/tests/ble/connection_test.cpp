@@ -2,6 +2,7 @@
 #include "hop/security/setup_secret.hpp"
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <gtest/gtest.h>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 namespace {
 
 using hop::daemon::ble::Connection;
+using hop::daemon::ble::ConnectionTimeouts;
 using hop::daemon::provisioning::RequestHandler;
 using hop::daemon::provisioning::Session;
 using hop::provisioning::Accepted;
@@ -27,6 +29,7 @@ using hop::security::TlsSession;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
+using std::chrono::milliseconds;
 
 /** The default LE MTU on Linux. */
 constexpr std::size_t MTU = 672;
@@ -75,13 +78,22 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
   protected:
     void SetUp() override {
         ASSERT_GE(sd_event_new(&m_event), 0);
+        connect();
+    }
+
+    /** Replace the connection with a new one, from a new configurator. */
+    void connect(ConnectionTimeouts timeouts = {}) {
+        connection.reset();
+        if (m_peer >= 0) {
+            close(m_peer);
+        }
 
         std::array<int, 2> fds{};
         ASSERT_EQ(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fds.data()), 0);
         m_peer = fds[1];
 
         int error = 0;
-        connection = Connection::create(m_event, fds[0], MTU, make_key(), handler, error);
+        connection = Connection::create(m_event, fds[0], MTU, make_key(), handler, error, timeouts);
         ASSERT_NE(connection, nullptr) << error;
         client = make_client();
     }
@@ -140,6 +152,17 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
     /** Let the connection handle everything that is pending. */
     void run_loop() {
         while (sd_event_run(m_event, 0) > 0) {
+        }
+    }
+
+    /** Run the loop for a while, so that timers can expire. */
+    void wait(milliseconds duration) {
+        const auto deadline = std::chrono::steady_clock::now() + duration;
+        auto now = std::chrono::steady_clock::now();
+        while (now < deadline) {
+            const auto left = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now);
+            ASSERT_GE(sd_event_run(m_event, static_cast<std::uint64_t>(left.count())), 0);
+            now = std::chrono::steady_clock::now();
         }
     }
 
@@ -309,6 +332,60 @@ TEST_F(ConnectionTest, DropsRepliesAfterClosing) {
     connection->send(Result{42, std::nullopt});
 
     EXPECT_FALSE(connection->is_open());
+}
+
+TEST_F(ConnectionTest, ClosesWhenTheHandshakeTakesTooLong) {
+    connect({.handshake = milliseconds(50)});
+
+    // The configurator starts the handshake but never finishes it.
+    ASSERT_EQ(client->continue_handshake(), 0);
+    run_loop();
+    wait(milliseconds(150));
+
+    EXPECT_FALSE(connection->is_open());
+    EXPECT_TRUE(peer_sees_hangup());
+}
+
+TEST_F(ConnectionTest, KeepsTheConnectionPastTheHandshakeDeadline) {
+    connect({.handshake = milliseconds(100)});
+
+    ASSERT_EQ(handshake(), 1);
+    wait(milliseconds(200));
+
+    EXPECT_TRUE(connection->is_open());
+}
+
+TEST_F(ConnectionTest, ClosesWhenTheConfiguratorFallsSilent) {
+    connect({.idle = milliseconds(50)});
+
+    ASSERT_EQ(handshake(), 1);
+    wait(milliseconds(150));
+
+    EXPECT_FALSE(connection->is_open());
+    EXPECT_TRUE(peer_sees_hangup());
+}
+
+TEST_F(ConnectionTest, RestartsTheIdleTimeoutOnEveryRequest) {
+    connect({.idle = milliseconds(400)});
+
+    ASSERT_EQ(handshake(), 1);
+    wait(milliseconds(250));
+    send_message(GetResult{7});
+    wait(milliseconds(250));
+
+    EXPECT_TRUE(connection->is_open());
+}
+
+TEST_F(ConnectionTest, RestartsTheIdleTimeoutOnEveryReply) {
+    connect({.idle = milliseconds(400)});
+
+    ASSERT_EQ(handshake(), 1);
+    wait(milliseconds(250));
+    // The device is still connecting to Wi-Fi when the result arrives.
+    connection->send(Result{42, std::nullopt});
+    wait(milliseconds(250));
+
+    EXPECT_TRUE(connection->is_open());
 }
 
 } // namespace
