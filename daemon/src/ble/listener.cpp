@@ -1,5 +1,6 @@
 #include "ble/listener.hpp"
 #include "ble/kernel_abi.hpp"
+#include "ble/socket_watch.hpp"
 #include "hop/log/log.hpp"
 #include "hop/transport/ble/l2cap.hpp"
 #include <array>
@@ -7,7 +8,6 @@
 #include <cstdio>
 #include <endian.h>
 #include <string>
-#include <sys/epoll.h>
 #include <unistd.h>
 
 namespace hop::daemon::ble {
@@ -47,24 +47,6 @@ int open_listening_socket() {
     return fd;
 }
 
-/** Watch fd for input and make the source close it. Closes fd itself on failure. */
-int watch(sd_event* event, sd_event_source** source, int fd, sd_event_io_handler_t handler,
-          void* userdata) {
-    int result = sd_event_add_io(event, source, fd, EPOLLIN, handler, userdata);
-    if (result < 0) {
-        close(fd);
-        return result;
-    }
-
-    result = sd_event_source_set_io_fd_own(*source, 1);
-    if (result < 0) {
-        *source = sd_event_source_disable_unref(*source);
-        close(fd);
-    }
-
-    return result;
-}
-
 } // namespace
 
 std::unique_ptr<Listener> Listener::create(sd_event* event, int& error) {
@@ -75,7 +57,7 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, int& error) {
     }
 
     std::unique_ptr<Listener> listener(new Listener());
-    error = watch(event, &listener->m_listening, fd, on_incoming, listener.get());
+    error = watch_socket(event, &listener->m_listening, fd, on_incoming, listener.get());
     if (error < 0) {
         return nullptr;
     }
@@ -119,8 +101,8 @@ int Listener::on_incoming(sd_event_source* source, int fd, std::uint32_t, void* 
         return 0;
     }
 
-    const int result = watch(sd_event_source_get_event(source), &listener->m_connection, connection,
-                             on_readable, listener);
+    const int result = watch_socket(sd_event_source_get_event(source), &listener->m_connection,
+                                    connection, on_readable, listener);
     if (result < 0) {
         log::failure("Cannot watch the connection: ", result);
         return 0;

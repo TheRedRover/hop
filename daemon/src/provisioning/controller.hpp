@@ -1,6 +1,7 @@
 #ifndef HOP_DAEMON_SRC_PROVISIONING_CONTROLLER_HPP
 #define HOP_DAEMON_SRC_PROVISIONING_CONTROLLER_HPP
 
+#include "provisioning/request_handler.hpp"
 #include "provisioning/service.hpp"
 #include "provisioning/session.hpp"
 #include "provisioning/state_machine.hpp"
@@ -33,7 +34,7 @@ wifi::ConnectionUuid generate_profile_uuid();
  * out. The controller makes no decisions of its own. Credentials never reach the machine:
  * StartWifi moves them to the Wi-Fi adapter, otherwise they are destroyed with the request.
  */
-class Controller {
+class Controller final : public RequestHandler {
   public:
     using UuidGenerator = std::function<wifi::ConnectionUuid()>;
 
@@ -51,11 +52,14 @@ class Controller {
     [[nodiscard]]
     StartupResult start();
 
-    void handle_configure(hop::provisioning::Configure request, std::weak_ptr<Session> session);
+    void handle_configure(hop::provisioning::Configure request,
+                          std::weak_ptr<Session> session) override;
 
-    void handle_get_result(hop::provisioning::GetResult query, std::weak_ptr<Session> session);
+    void handle_get_result(hop::provisioning::GetResult query,
+                           std::weak_ptr<Session> session) override;
 
-    void handle_acknowledge(hop::provisioning::Acknowledge ack, std::weak_ptr<Session> session);
+    void handle_acknowledge(hop::provisioning::Acknowledge ack,
+                            std::weak_ptr<Session> session) override;
 
   private:
     /**
