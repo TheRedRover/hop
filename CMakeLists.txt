@@ -17,6 +17,7 @@ add_library(hop_daemon STATIC
     daemon/src/ble/listener.cpp
     daemon/src/device/device_id_reader.cpp
     daemon/src/provisioning/controller.cpp
+    daemon/src/provisioning/describe.cpp
     daemon/src/provisioning/state_machine.cpp
     daemon/src/storage/file_store.cpp
     daemon/src/storage/state_codec.cpp

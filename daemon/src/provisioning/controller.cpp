@@ -1,5 +1,8 @@
 #include "provisioning/controller.hpp"
 #include "hop/detail/overloaded.hpp"
+#include "hop/log/log.hpp"
+#include "provisioning/describe.hpp"
+#include <string>
 #include <utility>
 #include <uuid/uuid.h>
 
@@ -19,9 +22,11 @@ Controller::Controller(std::unique_ptr<wifi::Activation> wifi, storage::Store& s
 StartupResult Controller::start() {
     const auto saved = m_store.load();
     if (!saved) {
+        log::message(LOG_ERR, "Cannot load the provisioning state");
         return StartupResult::StorageError;
     }
 
+    log::message(LOG_INFO, "Loaded state: ", describe(*saved));
     m_machine = StateMachine(*saved);
 
     if (std::holds_alternative<CompletedState>(*saved)) {
@@ -37,6 +42,11 @@ StartupResult Controller::start() {
 
 void Controller::handle_configure(hop::provisioning::Configure request,
                                   std::weak_ptr<Session> session) {
+    // Never log the credentials themselves.
+    log::message(LOG_DEBUG, "Event: Configure ",
+                 std::to_string(request.attempt_id) +
+                     (request.is_valid() ? ", credentials valid" : ", credentials invalid"));
+
     if (!accept_request_from(session)) {
         return;
     }
@@ -48,6 +58,8 @@ void Controller::handle_configure(hop::provisioning::Configure request,
 
 void Controller::handle_get_result(hop::provisioning::GetResult query,
                                    std::weak_ptr<Session> session) {
+    log::message(LOG_DEBUG, "Event: GetResult ", std::to_string(query.attempt_id));
+
     if (!accept_request_from(session)) {
         return;
     }
@@ -59,6 +71,8 @@ void Controller::handle_get_result(hop::provisioning::GetResult query,
 
 void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
                                     std::weak_ptr<Session> session) {
+    log::message(LOG_DEBUG, "Event: Acknowledge ", std::to_string(ack.attempt_id));
+
     if (!accept_request_from(session)) {
         return;
     }
@@ -68,7 +82,13 @@ void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
 }
 
 bool Controller::accept_request_from(const std::weak_ptr<Session>& session) {
-    if (!m_setup_running || session.expired()) {
+    if (!m_setup_running) {
+        log::message(LOG_DEBUG, "Dropped the request: setup is not running");
+        return false;
+    }
+
+    if (session.expired()) {
+        log::message(LOG_DEBUG, "Dropped the request: the session has closed");
         return false;
     }
 
@@ -78,6 +98,10 @@ bool Controller::accept_request_from(const std::weak_ptr<Session>& session) {
 
 void Controller::handle_wifi_finished(const wifi::ActivationId& activation,
                                       std::optional<hop::provisioning::ResultCode> failure) {
+    log::message(LOG_DEBUG, "Event: Wi-Fi finished ",
+                 std::to_string(activation.attempt_id) + ' ' +
+                     std::string(failure ? to_string(*failure) : "success"));
+
     if (!m_setup_running) {
         return;
     }
@@ -89,12 +113,17 @@ void Controller::handle_wifi_finished(const wifi::ActivationId& activation,
 void Controller::apply_transition(const Transition& transition,
                                   std::optional<hop::wifi::WifiCredentials> credentials) {
     if (transition.next_state) {
+        const std::string change =
+            describe(m_machine.state()) + " -> " + describe(*transition.next_state);
+
         if (!m_store.save(*transition.next_state)) {
+            log::message(LOG_ERR, "Cannot save the state: ", change);
             run_actions(transition.if_save_fails, credentials);
             return;
         }
 
         m_machine.enter(*transition.next_state);
+        log::message(LOG_INFO, "State: ", change);
     }
 
     run_actions(transition.actions, credentials);
@@ -109,6 +138,8 @@ void Controller::run_actions(const Actions& actions,
             return;
         }
 
+        log::message(LOG_DEBUG, "Action: ", describe(action));
+
         std::visit(detail::Overloaded{
                        [&](const SendToConfigurator& send) {
                            if (const auto session = m_session.lock()) {
@@ -118,6 +149,7 @@ void Controller::run_actions(const Actions& actions,
                        [&](const StartWifi& start) {
                            // The machine requests StartWifi only for a Configure request.
                            if (!credentials) {
+                               log::message(LOG_ERR, "Cannot start Wi-Fi: no credentials");
                                m_setup_running = false;
                                m_service.finish_with_failure();
                                return;
@@ -130,6 +162,7 @@ void Controller::run_actions(const Actions& actions,
                            // so recovery after the restart reports the attempt.
                            if (!m_wifi->start(start.activation, std::move(settings),
                                               make_wifi_callback(start.activation))) {
+                               log::message(LOG_ERR, "Cannot send the Wi-Fi request");
                                m_setup_running = false;
                                m_service.finish_with_failure();
                            }
