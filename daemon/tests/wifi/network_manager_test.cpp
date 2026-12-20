@@ -56,6 +56,7 @@ class FakeNetworkManager {
     /** Set before start(). */
     bool has_wifi = true;
     bool second_wifi = false;
+    bool deny_device_type = false;
     bool reject_activation = false;
     bool deny_delete = false;
     /** States sent right after AddAndActivateConnection2 is answered. */
@@ -210,6 +211,10 @@ class FakeNetworkManager {
         const std::string_view property = name;
 
         if (property == "DeviceType") {
+            if (deny_device_type && path == WIRED_DEVICE) {
+                return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+            }
+
             const std::uint32_t type =
                 (path == WIFI_DEVICE || second_wifi) ? NM_DEVICE_TYPE_WIFI : 1;
             return sd_bus_reply_method_return(call, "v", "u", type);
@@ -412,6 +417,18 @@ TEST_F(NetworkManagerTest, RejectsAmbiguousDevicesWithoutTouchingTheActiveProfil
 
     EXPECT_EQ(adapter, nullptr);
     EXPECT_EQ(create_error, -ENOTUNIQ);
+    EXPECT_TRUE(fake->activated_device.empty());
+    EXPECT_FALSE(fake->deleted);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, RejectsAnUnknownDeviceTypeEvenWhenWifiIsAvailable) {
+    fake->deny_device_type = true;
+    create();
+    fake->stop();
+
+    EXPECT_EQ(adapter, nullptr);
+    EXPECT_EQ(create_error, -EACCES);
     EXPECT_TRUE(fake->activated_device.empty());
     EXPECT_FALSE(fake->deleted);
     EXPECT_FALSE(fake->saved_to_disk);

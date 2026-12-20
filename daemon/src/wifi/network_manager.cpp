@@ -106,7 +106,8 @@ std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* ev
             sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), DEVICE_INTERFACE.data(),
                                         "DeviceType", &bus_error, 'u', &type);
         if (result < 0) {
-            log_error("Cannot read DeviceType: ", &bus_error);
+            // Skipping an unknown device could make two Wi-Fi adapters look like one.
+            log_error("Cannot read DeviceType for " + path + ": ", &bus_error);
             sd_bus_error_free(&bus_error);
             error = result;
             return nullptr;
