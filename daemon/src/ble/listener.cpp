@@ -49,14 +49,15 @@ int open_listening_socket() {
 
 } // namespace
 
-std::unique_ptr<Listener> Listener::create(sd_event* event, int& error) {
+std::unique_ptr<Listener> Listener::create(sd_event* event, provisioning::RequestHandler& handler,
+                                           int& error) {
     const int fd = open_listening_socket();
     if (fd < 0) {
         error = fd;
         return nullptr;
     }
 
-    std::unique_ptr<Listener> listener(new Listener());
+    std::unique_ptr<Listener> listener(new Listener(event, handler));
     error = watch_socket(event, &listener->m_listening, fd, on_incoming, listener.get());
     if (error < 0) {
         return nullptr;
@@ -65,12 +66,14 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, int& error) {
     return listener;
 }
 
+Listener::Listener(sd_event* event, provisioning::RequestHandler& handler)
+    : m_event(event), m_handler(handler) {}
+
 Listener::~Listener() {
-    close_connection();
     sd_event_source_disable_unref(m_listening);
 }
 
-int Listener::on_incoming(sd_event_source* source, int fd, std::uint32_t, void* userdata) {
+int Listener::on_incoming(sd_event_source*, int fd, std::uint32_t, void* userdata) {
     auto* listener = static_cast<Listener*>(userdata);
 
     kernel::sockaddr_l2 peer{};
@@ -87,7 +90,7 @@ int Listener::on_incoming(sd_event_source* source, int fd, std::uint32_t, void* 
 
     const std::string address = format_address(peer.l2_bdaddr);
 
-    if (listener->m_connection) {
+    if (listener->m_connection && listener->m_connection->is_open()) {
         log::message(LOG_INFO, "Rejected a second connection from ", address);
         close(connection);
         return 0;
@@ -101,49 +104,18 @@ int Listener::on_incoming(sd_event_source* source, int fd, std::uint32_t, void* 
         return 0;
     }
 
-    const int result = watch_socket(sd_event_source_get_event(source), &listener->m_connection,
-                                    connection, on_readable, listener);
-    if (result < 0) {
-        log::failure("Cannot watch the connection: ", result);
+    // Replacing a closed connection releases it. The controller only holds a weak pointer, so
+    // a late reply for the previous configurator is dropped.
+    int error = 0;
+    listener->m_connection =
+        Connection::create(listener->m_event, connection, mtu, listener->m_handler, error);
+    if (!listener->m_connection) {
+        log::failure("Cannot watch the connection: ", error);
         return 0;
     }
 
-    listener->m_buffer.resize(mtu);
     log::message(LOG_INFO, "Configurator connected from ", address);
     return 0;
-}
-
-int Listener::on_readable(sd_event_source*, int fd, std::uint32_t, void* userdata) {
-    auto* listener = static_cast<Listener*>(userdata);
-
-    const ssize_t received = recv(fd, listener->m_buffer.data(), listener->m_buffer.size(), 0);
-    if (received < 0) {
-        if (errno == EAGAIN || errno == EINTR) {
-            return 0;
-        }
-
-        log::failure("Connection failed: ", -errno);
-        listener->close_connection();
-        return 0;
-    }
-
-    if (received == 0) {
-        log::message(LOG_INFO, "Configurator disconnected");
-        listener->close_connection();
-        return 0;
-    }
-
-    // An echo is small, so a full send queue means the peer stopped reading.
-    if (send(fd, listener->m_buffer.data(), received, MSG_DONTWAIT | MSG_NOSIGNAL) != received) {
-        log::failure("Cannot echo the packet: ", -errno);
-        listener->close_connection();
-    }
-
-    return 0;
-}
-
-void Listener::close_connection() {
-    m_connection = sd_event_source_disable_unref(m_connection);
 }
 
 } // namespace hop::daemon::ble

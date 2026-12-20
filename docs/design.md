@@ -282,7 +282,7 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
   - B.2 Advertising and an L2CAP echo test between the laptop and the Pi
     (done). One connection at a time, so replies always reach the configurator
     that is connected.
-  - B.3 NetworkManager adapter, and the controller wired into `main`:
+  - B.3 NetworkManager adapter, and the controller wired into `main` (done):
     - `start_async()` creates and activates the profile.
       `find_outcome_async()` looks it up and also returns `false` when its
       request cannot be sent.

@@ -1,10 +1,11 @@
 #ifndef HOP_DAEMON_SRC_BLE_LISTENER_HPP
 #define HOP_DAEMON_SRC_BLE_LISTENER_HPP
 
+#include "ble/connection.hpp"
+#include "provisioning/request_handler.hpp"
 #include <cstdint>
 #include <memory>
 #include <systemd/sd-event.h>
-#include <vector>
 
 namespace hop::daemon::ble {
 
@@ -12,43 +13,40 @@ namespace hop::daemon::ble {
  * Accepts configurator connections on the HOP L2CAP channel.
  *
  * Listens on an LE L2CAP connection-oriented channel at the fixed PSM without link security,
- * so the kernel never starts pairing. Serves one connection at a time and closes later ones at
- * once, so replies always reach the configurator that is connected. Until the session layer
- * exists, the connection sends every packet back to the configurator.
+ * so the kernel never starts pairing. Each accepted socket goes to a new Connection, which
+ * passes its requests to the handler. Only one connection is served at a time: a configurator
+ * that arrives while another is connected is closed at once, so replies always reach the
+ * configurator that is connected.
  */
 class Listener {
   public:
     /**
      * Bind and listen on the PSM and watch the socket on the event loop.
      *
+     * @param handler Receives the requests of every connection. Must outlive the listener.
      * @param error Receives a negative errno value on failure, for example -EADDRINUSE.
      * @return The listener, or nullptr on error.
      */
     [[nodiscard]]
-    static std::unique_ptr<Listener> create(sd_event* event, int& error);
+    static std::unique_ptr<Listener> create(sd_event* event, provisioning::RequestHandler& handler,
+                                            int& error);
 
     Listener(const Listener&) = delete;
     Listener& operator=(const Listener&) = delete;
     ~Listener();
 
   private:
-    Listener() = default;
+    Listener(sd_event* event, provisioning::RequestHandler& handler);
 
-    /** Accept a pending connection, or close it if another one is open. */
+    /** The listening socket has a pending connection: hand it to a Connection or close it. */
     static int on_incoming(sd_event_source* source, int fd, std::uint32_t events, void* userdata);
 
-    /** Echo the packets of the open connection and close it when the peer leaves. */
-    static int on_readable(sd_event_source* source, int fd, std::uint32_t events, void* userdata);
-
-    /** Close the open connection, if any. */
-    void close_connection();
-
+    sd_event* m_event;
+    provisioning::RequestHandler& m_handler;
     /** Owns the listening socket. */
     sd_event_source* m_listening = nullptr;
-    /** Owns the socket of the open connection, or is null. */
-    sd_event_source* m_connection = nullptr;
-    /** Sized to the connection's MTU, because a shorter read would drop the rest of a packet. */
-    std::vector<char> m_buffer;
+    /** The latest connection. It may already be closed; the next accepted one replaces it. */
+    std::shared_ptr<Connection> m_connection;
 };
 
 } // namespace hop::daemon::ble

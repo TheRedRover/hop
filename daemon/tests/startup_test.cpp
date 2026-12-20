@@ -7,7 +7,7 @@
 
 namespace {
 
-/** Runs hopd with its own configuration directory, removed after the test. */
+/** Runs hopd with its own configuration and state directory, removed after the test. */
 class StartupTest : public testing::Test {
   protected:
     void SetUp() override {
@@ -26,9 +26,15 @@ class StartupTest : public testing::Test {
 
     /** Replace the death test's child process with hopd. */
     [[noreturn]]
-    void run_hopd() {
+    void run_hopd(bool with_state_directory = true) {
         unsetenv("INVOCATION_ID");
         setenv("CONFIGURATION_DIRECTORY", directory.c_str(), 1);
+        if (with_state_directory) {
+            setenv("STATE_DIRECTORY", directory.c_str(), 1);
+        } else {
+            unsetenv("STATE_DIRECTORY");
+        }
+
         execl(HOPD_PATH, "hopd", nullptr);
         _exit(127);
     }
@@ -44,6 +50,12 @@ TEST_F(StartupTest, ReportsMissingDeviceId) {
 TEST_F(StartupTest, ReportsInvalidDeviceId) {
     write_device_id("not-an-id");
     EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1), "hopd: Cannot read the device ID");
+}
+
+TEST_F(StartupTest, ReportsMissingStateDirectory) {
+    write_device_id("1234ABCD");
+    EXPECT_EXIT(run_hopd(false), testing::ExitedWithCode(1),
+                "hopd: Cannot find the state directory");
 }
 
 TEST_F(StartupTest, ReportsUnavailableSystemBus) {
