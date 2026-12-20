@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <sys/socket.h>
+#include <type_traits>
 #include <unistd.h>
 #include <vector>
 
@@ -317,11 +318,7 @@ TEST_F(ConnectionTest, ClosesWhenThePeerLeaves) {
 }
 
 TEST_F(ConnectionTest, NeverSendsARequest) {
-    ASSERT_EQ(handshake(), 1);
-    connection->send(GetResult{42});
-
-    EXPECT_EQ(receive_reply(), std::nullopt);
-    EXPECT_TRUE(connection->is_open());
+    static_assert(!std::is_constructible_v<hop::provisioning::Reply, GetResult>);
 }
 
 TEST_F(ConnectionTest, DropsRepliesAfterClosing) {

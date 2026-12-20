@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <deque>
 #include <gtest/gtest.h>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -96,8 +97,17 @@ TEST_F(ClientTest, SendsEachRequestAsOnePacket) {
 }
 
 TEST_F(ClientTest, RefusesToSendAReply) {
-    EXPECT_EQ(client->send(Accepted{42}), -EINVAL);
-    EXPECT_TRUE(transport->sent.empty());
+    static_assert(!std::is_constructible_v<hop::provisioning::Request, Accepted>);
+}
+
+TEST_F(ClientTest, RejectsRepliesForAnotherAttempt) {
+    transport->incoming.push_back(encode_reply(Accepted{41}));
+    transport->incoming.push_back(encode_reply(Result{41, std::nullopt}));
+    for (int i = 0; i < 2; ++i) {
+        int error = 0;
+        EXPECT_FALSE(client->receive(42, 1s, error));
+        EXPECT_EQ(error, -EBADMSG);
+    }
 }
 
 TEST_F(ClientTest, RefusesInvalidWifiSettings) {
@@ -119,15 +129,15 @@ TEST_F(ClientTest, ReceivesRepliesInOrder) {
     transport->incoming.push_back(encode_reply(Result{42, std::nullopt}));
 
     int error = 1;
-    EXPECT_EQ(client->receive(1s, error), Message{Accepted{42}});
+    EXPECT_EQ(client->receive(42, 1s, error), hop::provisioning::Reply{Accepted{42}});
     EXPECT_EQ(error, 0);
-    EXPECT_EQ(client->receive(1s, error), Message{(Result{42, std::nullopt})});
+    EXPECT_EQ(client->receive(42, 1s, error), hop::provisioning::Reply{(Result{42, std::nullopt})});
     EXPECT_EQ(error, 0);
 }
 
 TEST_F(ClientTest, ReportsTimeout) {
     int error = 0;
-    EXPECT_EQ(client->receive(1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
     EXPECT_EQ(error, -ETIMEDOUT);
 }
 
@@ -135,7 +145,7 @@ TEST_F(ClientTest, RejectsMalformedPacket) {
     transport->incoming.push_back(Packet{0xFF, 0x00});
 
     int error = 0;
-    EXPECT_EQ(client->receive(1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
     EXPECT_EQ(error, -EBADMSG);
 }
 
@@ -146,7 +156,7 @@ TEST_F(ClientTest, RejectsARequestFromTheDevice) {
                                      buffer.begin() + static_cast<std::ptrdiff_t>(size.value()));
 
     int error = 0;
-    EXPECT_EQ(client->receive(1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
     EXPECT_EQ(error, -EBADMSG);
 }
 
@@ -154,7 +164,7 @@ TEST_F(ClientTest, ReportsAnOversizedPacket) {
     transport->incoming.push_back(Packet(65, 0));
 
     int error = 0;
-    EXPECT_EQ(client->receive(1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
     EXPECT_EQ(error, -EMSGSIZE);
 }
 

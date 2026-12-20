@@ -26,7 +26,7 @@ using hop::configurator::Client;
 using hop::configurator::L2capTransport;
 using hop::configurator::TlsTransport;
 using hop::provisioning::AttemptId;
-using hop::provisioning::Message;
+using hop::provisioning::Reply;
 using namespace std::chrono_literals;
 
 /** How long a device that is in range takes to accept the connection. */
@@ -124,54 +124,48 @@ std::optional<AttemptId> parse_attempt_id(std::string_view text) {
     return id;
 }
 
-/** Print one reply and tell whether it ends the attempt. */
-bool print_reply(const Message& reply) {
-    // Print the reply by its type and tell whether it ends the attempt.
+/** Print one validated reply. */
+void print_reply(const Reply& reply) {
     const auto print = hop::detail::Overloaded{
         [](const hop::provisioning::Accepted& accepted) {
             std::printf("accepted %llu\n", static_cast<unsigned long long>(accepted.attempt_id));
-            return false;
         },
         [](const hop::provisioning::Progress& progress) {
             const std::string stage(to_string(progress.stage));
             std::printf("progress %llu: %s\n", static_cast<unsigned long long>(progress.attempt_id),
                         stage.c_str());
-            return false;
         },
         [](const hop::provisioning::Result& result) {
             const std::string outcome =
                 result.error_code ? std::string(to_string(*result.error_code)) : "success";
             std::printf("result %llu: %s\n", static_cast<unsigned long long>(result.attempt_id),
                         outcome.c_str());
-            return true;
         },
         [](const hop::provisioning::Error& error) {
             const std::string code(to_string(error.code));
             std::printf("error %llu: %s\n", static_cast<unsigned long long>(error.attempt_id),
                         code.c_str());
-            return true;
         },
-        // Client::receive() returns only replies.
-        [](const auto&) { return true; },
     };
-
-    const bool final = std::visit(print, reply);
+    std::visit(print, reply);
     std::fflush(stdout);
-    return final;
 }
 
-/** Print replies until a Result or an Error arrives. Return the exit status. */
-int print_replies_until_outcome(Client& client) {
+/** Return the exit status once a terminal reply arrives. */
+int print_replies_until_outcome(Client& client, AttemptId expected) {
     while (true) {
         int error = 0;
-        const auto reply = client.receive(REPLY_TIMEOUT, error);
+        const auto reply = client.receive(expected, REPLY_TIMEOUT, error);
         if (!reply) {
             return fail("cannot receive a reply", error);
         }
 
-        if (print_reply(*reply)) {
-            const auto* result = std::get_if<hop::provisioning::Result>(&*reply);
-            return result && !result->error_code ? 0 : 1;
+        print_reply(*reply);
+        if (const auto* result = std::get_if<hop::provisioning::Result>(&*reply)) {
+            return result->error_code ? 1 : 0;
+        }
+        if (std::holds_alternative<hop::provisioning::Error>(*reply)) {
+            return 1;
         }
     }
 }
@@ -249,7 +243,7 @@ int main(int argc, char** argv) {
     if (get_result) {
         error = client.send(hop::provisioning::GetResult{*attempt_id});
         return error < 0 ? fail("cannot send GetResult", error)
-                         : print_replies_until_outcome(client);
+                         : print_replies_until_outcome(client, *attempt_id);
     }
 
     if (acknowledge) {
@@ -271,5 +265,5 @@ int main(int argc, char** argv) {
         return fail("cannot send Configure", error);
     }
 
-    return print_replies_until_outcome(client);
+    return print_replies_until_outcome(client, *attempt_id);
 }

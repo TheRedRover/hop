@@ -58,7 +58,7 @@ void exchange(std::uint16_t client_tx, std::uint16_t server_tx) {
         {std::string(32, 's'),
          hop::wifi::PersonalAuth(std::string(128, 'a'), hop::wifi::PersonalSecurity::Wpa3Only)}};
     ASSERT_EQ(client.send(request), 0);
-    EXPECT_EQ(client.receive(2s, error), Message(Accepted{42})) << error;
+    EXPECT_EQ(client.receive(42, 2s, error), Reply(Accepted{42})) << error;
 }
 
 TEST(BleTransport, HandlesAsymmetricAndLargePackets) {

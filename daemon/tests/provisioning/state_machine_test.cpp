@@ -29,12 +29,12 @@ ConfigureRequest invalid_request(AttemptId id) {
 }
 
 /** The actions of a read-only request: a single message to the configurator. */
-Actions replies(hop::provisioning::Message message) {
+Actions replies(hop::provisioning::Reply message) {
     return {SendToConfigurator{std::move(message)}};
 }
 
 /** A transition that only replies and keeps the state. */
-Transition reply_only(hop::provisioning::Message message) {
+Transition reply_only(hop::provisioning::Reply message) {
     return {std::nullopt, {SendToConfigurator{std::move(message)}}, {}};
 }
 

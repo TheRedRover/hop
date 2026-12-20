@@ -51,20 +51,15 @@ Connection::~Connection() {
     close();
 }
 
-void Connection::send(hop::provisioning::Message reply) {
+void Connection::send(hop::provisioning::Reply reply) {
     if (!m_source || !m_authenticated) {
         log::message(LOG_DEBUG, "Dropped a reply: no authenticated connection");
         return;
     }
 
-    // A request is never sent back.
-    if (!hop::provisioning::is_reply(reply)) {
-        log::message(LOG_ERR, "Dropped a message that is not a reply");
-        return;
-    }
-
     std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> packet{};
-    const auto size = hop::provisioning::encode(reply, packet);
+    const auto size = std::visit(
+        [&](const auto& value) { return hop::provisioning::encode(value, packet); }, reply);
     if (!size) {
         log::message(LOG_ERR, "Cannot encode a reply");
         return;

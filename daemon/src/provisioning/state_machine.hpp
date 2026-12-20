@@ -19,7 +19,7 @@ namespace hop::daemon::provisioning {
 
 /** Send a message to the configurator over the current session. Dropped if it has closed. */
 struct SendToConfigurator {
-    hop::provisioning::Message message;
+    hop::provisioning::Reply message;
 
     bool operator==(const SendToConfigurator&) const = default;
 };

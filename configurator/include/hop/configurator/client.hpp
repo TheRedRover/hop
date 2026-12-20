@@ -17,19 +17,20 @@ class Client {
     /**
      * Send one request: Configure, GetResult or Acknowledge.
      *
-     * @return 0, -EINVAL for any other message or invalid Wi-Fi settings, or the transport error.
+     * @return 0, -EINVAL for invalid Wi-Fi settings, or the transport error.
      */
     [[nodiscard]]
-    int send(const provisioning::Message& request);
+    int send(const provisioning::Request& request);
 
     /**
-     * Wait for one reply: Accepted, Progress, Result or Error.
+     * Wait for one reply and reject replies for another attempt.
      *
      * @param error Set to -EBADMSG for a packet that is not a valid reply, or to the transport
      *              error.
      */
     [[nodiscard]]
-    std::optional<provisioning::Message> receive(std::chrono::milliseconds timeout, int& error);
+    std::optional<provisioning::Reply> receive(provisioning::AttemptId expected,
+                                               std::chrono::milliseconds timeout, int& error);
 
   private:
     std::unique_ptr<Transport> m_transport;

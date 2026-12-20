@@ -60,7 +60,7 @@ class Connection final : public provisioning::Session,
     ~Connection() override;
 
     /** Encode, encrypt and send a reply. Closes the connection if it cannot be sent. */
-    void send(hop::provisioning::Message reply) override;
+    void send(hop::provisioning::Reply reply) override;
 
     /** Check whether the socket is still open. */
     [[nodiscard]]

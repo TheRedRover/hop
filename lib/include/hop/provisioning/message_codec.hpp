@@ -78,6 +78,12 @@ struct Error {
     bool operator==(const Error&) const = default;
 };
 
+/** Only these messages can be sent by a configurator. */
+using Request = std::variant<Configure, GetResult, Acknowledge>;
+
+/** Only replies can be queued for a configurator. */
+using Reply = std::variant<Accepted, Progress, Result, Error>;
+
 /** An owning message independent of the input buffer. */
 using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, Acknowledge, Error>;
 

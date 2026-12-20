@@ -11,7 +11,7 @@ class Session {
     virtual ~Session() = default;
 
     /** Send a reply to the configurator, or drop it if the session can no longer carry it. */
-    virtual void send(hop::provisioning::Message reply) = 0;
+    virtual void send(hop::provisioning::Reply reply) = 0;
 };
 
 } // namespace hop::daemon::provisioning

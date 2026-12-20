@@ -11,9 +11,9 @@ using hop::provisioning::Accepted;
 using hop::provisioning::AttemptId;
 using hop::provisioning::Error;
 using hop::provisioning::ErrorCode;
-using hop::provisioning::Message;
 using hop::provisioning::Progress;
 using hop::provisioning::ProgressStage;
+using hop::provisioning::Reply;
 using hop::provisioning::Result;
 using hop::provisioning::ResultCode;
 
@@ -92,7 +92,7 @@ Transition ignore() {
 }
 
 /** Send one message to the configurator. */
-Actions send(Message message) {
+Actions send(Reply message) {
     return {SendToConfigurator{std::move(message)}};
 }
 
@@ -162,7 +162,7 @@ Transition StateMachine::on_configure(const ConfigureRequest& request) const {
 }
 
 Actions StateMachine::on_get_result(AttemptId id) const {
-    const Message unknown = Error{id, ErrorCode::UnknownAttempt};
+    const Reply unknown = Error{id, ErrorCode::UnknownAttempt};
     // Choose the reply about attempt id by the current state.
     return std::visit(
         Overloaded{

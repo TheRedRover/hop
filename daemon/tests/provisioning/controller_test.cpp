@@ -16,9 +16,9 @@ using hop::provisioning::Accepted;
 using hop::provisioning::Configure;
 using hop::provisioning::Error;
 using hop::provisioning::ErrorCode;
-using hop::provisioning::Message;
 using hop::provisioning::Progress;
 using hop::provisioning::ProgressStage;
+using hop::provisioning::Reply;
 using hop::provisioning::Result;
 using hop::provisioning::ResultCode;
 using hop::wifi::PersonalAuth;
@@ -128,12 +128,12 @@ class FakeSession final : public Session {
   public:
     explicit FakeSession(Log& log) : m_log(log) {}
 
-    void send(Message reply) override {
+    void send(Reply reply) override {
         m_log.push_back("reply");
         replies.push_back(std::move(reply));
     }
 
-    std::vector<Message> replies;
+    std::vector<Reply> replies;
 
   private:
     Log& m_log;
@@ -199,8 +199,8 @@ TEST_F(ControllerTest, FindsOutcomeOfInterruptedWifi) {
     controller->handle_get_result({42}, session);
     wifi->completions.at(0)(ResultCode::Interrupted);
     EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Interrupted})});
-    EXPECT_EQ(session->replies, (std::vector<Message>{Progress{42, ProgressStage::Connecting},
-                                                      Result{42, ResultCode::Interrupted}}));
+    EXPECT_EQ(session->replies, (std::vector<Reply>{Progress{42, ProgressStage::Connecting},
+                                                    Result{42, ResultCode::Interrupted}}));
 }
 
 TEST_F(ControllerTest, IgnoresRequestsBeforeStart) {
@@ -218,7 +218,7 @@ TEST_F(ControllerTest, SavesBeforeReplyingAndStartingWifi) {
 
     EXPECT_EQ(log, (Log{"save", "reply", "start wifi"}));
     EXPECT_EQ(store->saved, (State{StartingState{{42, PROFILE_A}}}));
-    EXPECT_EQ(session->replies, std::vector<Message>{Accepted{42}});
+    EXPECT_EQ(session->replies, std::vector<Reply>{Accepted{42}});
     EXPECT_EQ(wifi->started, (std::vector<ActivationId>{{42, PROFILE_A}}));
     EXPECT_EQ(wifi->received.at(0), configure(42).credentials);
 }
@@ -229,7 +229,7 @@ TEST_F(ControllerTest, RefusesAttemptThatCannotBeSaved) {
     controller->handle_configure(configure(42), session);
 
     EXPECT_EQ(log, (Log{"save failed", "reply"}));
-    EXPECT_EQ(session->replies, std::vector<Message>{(Error{42, ErrorCode::StorageWriteFailed})});
+    EXPECT_EQ(session->replies, std::vector<Reply>{(Error{42, ErrorCode::StorageWriteFailed})});
     EXPECT_TRUE(wifi->started.empty());
 
     // The state did not change, so the same request can be retried.
@@ -242,7 +242,7 @@ TEST_F(ControllerTest, RejectsInvalidCredentialsWithoutWriting) {
     controller->handle_configure(configure(42, "short"), session);
 
     EXPECT_EQ(log, Log{"reply"});
-    EXPECT_EQ(session->replies, std::vector<Message>{(Error{42, ErrorCode::InvalidCredentials})});
+    EXPECT_EQ(session->replies, std::vector<Reply>{(Error{42, ErrorCode::InvalidCredentials})});
 }
 
 /** The request never reached NetworkManager: finish with a failure and keep Starting saved. */
@@ -309,7 +309,7 @@ TEST_F(ControllerTest, SavesResultBeforeReporting) {
     wifi->completions.at(0)(std::nullopt);
     EXPECT_EQ(log, (Log{"save", "reply"}));
     EXPECT_EQ(store->saved, State{ConfiguredState{42}});
-    EXPECT_EQ(session->replies.back(), Message{(Result{42, std::nullopt})});
+    EXPECT_EQ(session->replies.back(), Reply{(Result{42, std::nullopt})});
 }
 
 /** A result that finishes after a reconnect reaches the new session. */
@@ -322,8 +322,8 @@ TEST_F(ControllerTest, DeliversResultToCurrentSession) {
     controller->handle_get_result({42}, reconnected);
     wifi->completions.at(0)(ResultCode::AuthenticationFailed);
     EXPECT_EQ(reconnected->replies,
-              (std::vector<Message>{Progress{42, ProgressStage::Connecting},
-                                    Result{42, ResultCode::AuthenticationFailed}}));
+              (std::vector<Reply>{Progress{42, ProgressStage::Connecting},
+                                  Result{42, ResultCode::AuthenticationFailed}}));
 }
 
 TEST_F(ControllerTest, SavesResultWithoutConnectedSession) {
@@ -373,7 +373,7 @@ TEST_F(ControllerTest, StopsOnlyAfterSavingAcknowledgement) {
     store->fail_next_save = true;
     controller->handle_acknowledge({42}, session);
     EXPECT_EQ(log, (Log{"save failed", "reply"}));
-    EXPECT_EQ(session->replies, std::vector<Message>{(Error{42, ErrorCode::StorageWriteFailed})});
+    EXPECT_EQ(session->replies, std::vector<Reply>{(Error{42, ErrorCode::StorageWriteFailed})});
 
     log.clear();
     controller->handle_acknowledge({42}, session);

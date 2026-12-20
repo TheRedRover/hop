@@ -178,8 +178,8 @@ TEST(TlsTransport, CarriesClientRequestsAndReplies) {
     Client client(std::move(transport));
     ASSERT_EQ(client.send(hop::provisioning::GetResult{7}), 0);
 
-    const auto reply = client.receive(1s, error);
-    const hop::provisioning::Message expected =
+    const auto reply = client.receive(7, 1s, error);
+    const hop::provisioning::Reply expected =
         hop::provisioning::Error{7, hop::provisioning::ErrorCode::UnknownAttempt};
     EXPECT_EQ(reply, expected) << error;
 }

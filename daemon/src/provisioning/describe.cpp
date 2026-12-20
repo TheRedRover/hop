@@ -13,14 +13,12 @@ std::string with_id(std::string_view name, hop::provisioning::AttemptId id) {
     return text;
 }
 
-/** Describe a message by type, attempt ID and code. Configure shows no credentials. */
-std::string describe(const hop::provisioning::Message& message) {
+/** Describe a reply by type, attempt ID and code. */
+std::string describe(const hop::provisioning::Reply& message) {
     namespace p = hop::provisioning;
 
-    // Describe the message by its type.
     return std::visit(
         detail::Overloaded{
-            [](const p::Configure& m) { return with_id("Configure", m.attempt_id); },
             [](const p::Accepted& m) { return with_id("Accepted", m.attempt_id); },
             [](const p::Progress& m) {
                 return with_id("Progress", m.attempt_id) + ' ' + std::string(to_string(m.stage));
@@ -30,8 +28,6 @@ std::string describe(const hop::provisioning::Message& message) {
                     m.error_code ? to_string(*m.error_code) : std::string_view("success");
                 return with_id("Result", m.attempt_id) + ' ' + std::string(outcome);
             },
-            [](const p::GetResult& m) { return with_id("GetResult", m.attempt_id); },
-            [](const p::Acknowledge& m) { return with_id("Acknowledge", m.attempt_id); },
             [](const p::Error& m) {
                 return with_id("Error", m.attempt_id) + ' ' + std::string(to_string(m.code));
             },
@@ -42,7 +38,6 @@ std::string describe(const hop::provisioning::Message& message) {
 } // namespace
 
 std::string describe(const State& state) {
-    // Describe the state by its type.
     return std::visit(
         detail::Overloaded{
             [](const IdleState&) { return std::string("Idle"); },
@@ -57,7 +52,6 @@ std::string describe(const State& state) {
 }
 
 std::string describe(const Action& action) {
-    // Describe the action by its type.
     return std::visit(
         detail::Overloaded{
             [](const SendToConfigurator& a) { return "send " + describe(a.message); },
