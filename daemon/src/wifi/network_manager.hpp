@@ -41,25 +41,38 @@ class NetworkManager final : public Activation {
     ~NetworkManager() override;
 
     [[nodiscard]]
-    bool start(ActivationId activation, hop::wifi::WifiCredentials credentials,
-               Completion completion) override;
+    bool start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
+                     Completion completion) override;
 
     [[nodiscard]]
-    bool find_outcome(ActivationId activation, Completion completion,
-                      LookupFailure on_lookup_failed) override;
+    bool find_outcome_async(ActivationId activation, Completion completion,
+                            LookupFailure on_lookup_failed) override;
 
   private:
     NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts);
 
+    /** The reply to AddAndActivateConnection2 from start_async(). */
     static int on_activation_started(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+
+    /** The reply to GetConnectionByUuid from find_outcome_async(). */
     static int on_profile_found(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+
+    /** The device's StateChanged signal, watched while a connection runs. */
     static int on_device_state(sd_bus_message* signal, void* userdata, sd_bus_error* error);
+
+    /** The reply to Delete from fail_async(). */
     static int on_deleted(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+
+    /** The reply to Update2 from save_profile_async(). */
     static int on_saved(sd_bus_message* reply, void* userdata, sd_bus_error* error);
+
+    /** The grace period from start_secrets_timer() ran out. */
     static int on_secrets_timeout(sd_event_source* source, std::uint64_t usec, void* userdata);
+
+    /** The connection timer set by start_async() or find_outcome_async() expired. */
     static int on_timeout(sd_event_source* source, std::uint64_t usec, void* userdata);
 
-    /** Read what the device is doing with the profile found by find_outcome(). */
+    /** Read what the device is doing with the profile found by find_outcome_async(). */
     void check_device(sd_bus_message* reply);
 
     /** Release the lookup, then invoke the lookup failure instead of the completion. */
@@ -68,11 +81,11 @@ class NetworkManager final : public Activation {
     /** Start the grace period for a request for secrets. */
     int start_secrets_timer();
 
-    /** Write the active profile to disk; success is reported once that is done. */
-    void save_profile();
+    /** Write the active profile to disk. Success is reported from on_saved(). */
+    void save_profile_async();
 
-    /** Delete the profile, which also disconnects it, then report the failure. */
-    void fail(hop::provisioning::ResultCode code);
+    /** Delete the profile, which also disconnects it. The failure is reported from on_deleted(). */
+    void fail_async(hop::provisioning::ResultCode code);
 
     /** Release the pending calls, signal match and timer, then invoke the completion. */
     void release_and_report(std::optional<hop::provisioning::ResultCode> failure);
@@ -85,7 +98,7 @@ class NetworkManager final : public Activation {
 
     /** The completion of the running connection; empty when none runs. */
     Completion m_completion;
-    /** Set while find_outcome() waits for the lookup. */
+    /** Set while find_outcome_async() waits for the lookup. */
     LookupFailure m_lookup_failed;
     /** Object path of the profile created for the running connection. */
     std::string m_profile;

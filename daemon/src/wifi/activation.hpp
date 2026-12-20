@@ -13,8 +13,8 @@ namespace hop::daemon::wifi {
  * Connect to a Wi-Fi network and report the outcome asynchronously.
  *
  * Both calls only send a request to NetworkManager. The outcome arrives later on the daemon
- * event loop: the completion of each sent request is invoked once, never before start() or
- * find_outcome() returns. Destroying the adapter cancels pending completions.
+ * event loop: the completion of each sent request is invoked once, never before start_async() or
+ * find_outcome_async() returns. Destroying the adapter cancels pending completions.
  */
 class Activation {
   public:
@@ -33,8 +33,8 @@ class Activation {
      * @return False if the request could not be sent. Its completion is then never invoked.
      */
     [[nodiscard]]
-    virtual bool start(ActivationId activation, hop::wifi::WifiCredentials credentials,
-                       Completion completion) = 0;
+    virtual bool start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
+                             Completion completion) = 0;
 
     /**
      * Report the outcome of a connection that a daemon restart interrupted, waiting for it if
@@ -48,8 +48,8 @@ class Activation {
      * @return False if the lookup could not be sent. Neither callback is then invoked.
      */
     [[nodiscard]]
-    virtual bool find_outcome(ActivationId activation, Completion completion,
-                              LookupFailure on_lookup_failed) = 0;
+    virtual bool find_outcome_async(ActivationId activation, Completion completion,
+                                    LookupFailure on_lookup_failed) = 0;
 };
 
 } // namespace hop::daemon::wifi

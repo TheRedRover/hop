@@ -91,7 +91,7 @@ std::string describe(std::string_view operation, int error) {
 } // namespace
 
 std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string local_name,
-                                                     Failure on_failure, int& error) {
+                                                     int& error) {
     // The vtable must outlive the slot, so it is static. Callbacks find the object through
     // userdata.
     static const sd_bus_vtable VTABLE[] = {
@@ -103,8 +103,7 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
         SD_BUS_VTABLE_END,
     };
 
-    std::unique_ptr<Advertisement> advertisement(
-        new Advertisement(bus, std::move(local_name), std::move(on_failure)));
+    std::unique_ptr<Advertisement> advertisement(new Advertisement(bus, std::move(local_name)));
 
     error = sd_bus_add_object_vtable(bus, &advertisement->m_object, OBJECT_PATH.data(),
                                      ADVERTISEMENT_INTERFACE.data(), VTABLE, advertisement.get());
@@ -112,22 +111,27 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
         return nullptr;
     }
 
-    error = sd_bus_call_method_async(bus, &advertisement->m_pending, BLUEZ.data(), "/",
-                                     "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
-                                     on_adapters_listed, advertisement.get(), "");
-    if (error < 0) {
-        return nullptr;
-    }
-
     return advertisement;
 }
 
-Advertisement::Advertisement(sd_bus* bus, std::string local_name, Failure on_failure)
-    : m_bus(bus), m_local_name(std::move(local_name)), m_on_failure(std::move(on_failure)) {}
+Advertisement::Advertisement(sd_bus* bus, std::string local_name)
+    : m_bus(bus), m_local_name(std::move(local_name)) {}
 
 Advertisement::~Advertisement() {
     sd_bus_slot_unref(m_pending);
     sd_bus_slot_unref(m_object);
+}
+
+int Advertisement::register_async(Failure on_failure) {
+    const int result = sd_bus_call_method_async(m_bus, &m_pending, BLUEZ.data(), "/",
+                                                "org.freedesktop.DBus.ObjectManager",
+                                                "GetManagedObjects", on_adapters_listed, this, "");
+    if (result < 0) {
+        return result;
+    }
+
+    m_on_failure = std::move(on_failure);
+    return 0;
 }
 
 int Advertisement::on_adapters_listed(sd_bus_message* reply, void* userdata, sd_bus_error*) {

@@ -79,11 +79,11 @@ int main(int argc, char** argv) {
         const auto security = std::string_view(argv[3]) == "wpa3"
                                   ? hop::wifi::PersonalSecurity::Wpa3Only
                                   : hop::wifi::PersonalSecurity::Wpa2Wpa3;
-        sent = manager->start(activation,
-                              {argv[2], hop::wifi::PersonalAuth(std::move(passphrase), security)},
-                              completion);
+        sent = manager->start_async(
+            activation, {argv[2], hop::wifi::PersonalAuth(std::move(passphrase), security)},
+            completion);
     } else {
-        sent = manager->find_outcome(activation, completion, [event] {
+        sent = manager->find_outcome_async(activation, completion, [event] {
             std::printf("outcome: lookup failed\n");
             sd_event_exit(event, 1);
         });

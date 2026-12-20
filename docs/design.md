@@ -236,8 +236,8 @@ parallel and each event is handled completely before the next.
   Raspberry Pi OS Bookworm). The test Pi runs Trixie with libsystemd 257.
 - `hopd` reports `READY=1` to systemd once the loop is set up.
 - The Wi-Fi adapter reports each outcome on the loop, never from inside
-  `start()` or `find_outcome()`. If a request cannot be sent at all, `start()`
-  returns `false` and no completion follows.
+  `start_async()` or `find_outcome_async()`. If a request cannot be sent at
+  all, the call returns `false` and no completion follows.
 
 Errors that leave the daemon unable to work stop it with a failure status:
 
@@ -283,11 +283,12 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
     (done). One connection at a time, so replies always reach the configurator
     that is connected.
   - B.3 NetworkManager adapter, and the controller wired into `main`:
-    - `start()` creates and activates the profile. `find_outcome()` looks it
-      up and also returns `false` when its request cannot be sent.
+    - `start_async()` creates and activates the profile.
+      `find_outcome_async()` looks it up and also returns `false` when its
+      request cannot be sent.
     - Delete the profile of a failed or interrupted attempt.
     - `main` runs the controller with a real `Service` that stops the loop
-      with the matching status. If `find_outcome()` cannot tell how the
+      with the matching status. If `find_outcome_async()` cannot tell how the
       interrupted connection ended, `hopd` exits with a failure.
     - Log events and state transitions, never credentials.
   - B.4 Minimal CLI client.

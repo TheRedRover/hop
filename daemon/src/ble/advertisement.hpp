@@ -23,27 +23,36 @@ class Advertisement {
     using Failure = std::function<void(std::string_view reason)>;
 
     /**
-     * Export the advertisement and ask BlueZ for its adapters. The adapter lookup and the
-     * registration finish later on the event loop; their failures go to on_failure.
+     * Export the advertisement object on the bus. Nothing is advertised until
+     * register_async().
      *
-     * @param error Receives a negative errno value when nothing could be sent.
+     * @param error Receives a negative errno value on failure.
      * @return The advertisement, or nullptr on error.
      */
     [[nodiscard]]
-    static std::unique_ptr<Advertisement> create(sd_bus* bus, std::string local_name,
-                                                 Failure on_failure, int& error);
+    static std::unique_ptr<Advertisement> create(sd_bus* bus, std::string local_name, int& error);
 
     Advertisement(const Advertisement&) = delete;
     Advertisement& operator=(const Advertisement&) = delete;
     ~Advertisement();
 
-  private:
-    Advertisement(sd_bus* bus, std::string local_name, Failure on_failure);
+    /**
+     * Ask BlueZ for an adapter that can advertise and register with it. The lookup and the
+     * registration finish later on the event loop. Their failures, and a later release by
+     * BlueZ, go to on_failure.
+     *
+     * @return 0 if the request was sent, or a negative errno value.
+     */
+    [[nodiscard]]
+    int register_async(Failure on_failure);
 
-    /** Pick an adapter from the GetManagedObjects reply and register with it. */
+  private:
+    Advertisement(sd_bus* bus, std::string local_name);
+
+    /** The reply to GetManagedObjects from register_async(): pick an adapter, register with it. */
     static int on_adapters_listed(sd_bus_message* reply, void* userdata, sd_bus_error* error);
 
-    /** Handle the reply to RegisterAdvertisement. */
+    /** The reply to RegisterAdvertisement from on_adapters_listed(). */
     static int on_registered(sd_bus_message* reply, void* userdata, sd_bus_error* error);
 
     /** BlueZ calls Release when it removes the advertisement, for example with the adapter. */

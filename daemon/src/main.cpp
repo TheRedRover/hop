@@ -113,9 +113,15 @@ int main() {
 
     // The device ID is valid, so the local name always exists.
     auto local_name = hop::transport::ble::make_local_name(*device_id).value_or("");
-    const auto advertisement = hop::daemon::ble::Advertisement::create(
-        bus.get(), std::move(local_name), on_failure, error);
+    const auto advertisement =
+        hop::daemon::ble::Advertisement::create(bus.get(), std::move(local_name), error);
     if (!advertisement) {
+        hop::log::failure("Cannot export the advertisement: ", error);
+        return EXIT_FAILURE;
+    }
+
+    error = advertisement->register_async(on_failure);
+    if (error < 0) {
         hop::log::failure("Cannot register the advertisement: ", error);
         return EXIT_FAILURE;
     }

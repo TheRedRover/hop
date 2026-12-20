@@ -161,8 +161,8 @@ void Controller::run_actions(const Actions& actions,
 
                     // No completion will come for an unsent request. Starting is saved,
                     // so recovery after the restart reports the attempt.
-                    if (!m_wifi->start(start.activation, std::move(settings),
-                                       make_wifi_callback(start.activation))) {
+                    const auto completion = make_wifi_callback(start.activation);
+                    if (!m_wifi->start_async(start.activation, std::move(settings), completion)) {
                         log::message(LOG_ERR, "Cannot send the Wi-Fi request");
                         m_setup_running = false;
                         m_service.finish_with_failure();
@@ -173,7 +173,8 @@ void Controller::run_actions(const Actions& actions,
                     // daemon stops and systemd restarts it.
                     const auto completion = make_wifi_callback(find.activation);
                     const auto on_lookup_failed = [this] { finish_no_outcome(); };
-                    if (!m_wifi->find_outcome(find.activation, completion, on_lookup_failed)) {
+                    if (!m_wifi->find_outcome_async(find.activation, completion,
+                                                    on_lookup_failed)) {
                         finish_no_outcome();
                     }
                 },

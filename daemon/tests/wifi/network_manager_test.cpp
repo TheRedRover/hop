@@ -58,7 +58,7 @@ class FakeNetworkManager {
     bool reject_activation = false;
     /** States sent right after AddAndActivateConnection2 is answered. */
     std::vector<StateChange> states_after_activation;
-    /** What find_outcome() sees: whether our profile exists and what the device is doing. */
+    /** What find_outcome_async() sees: whether our profile exists and what the device is doing. */
     bool profile_exists = false;
     /** Fail the profile lookup as NetworkManager does when it cannot serve the request. */
     bool fail_lookup = false;
@@ -315,17 +315,17 @@ class NetworkManagerTest : public ::testing::Test {
         create_error = error;
     }
 
-    Outcome start() {
+    Outcome start_and_wait() {
         return run([this](auto completion, auto) {
-            return adapter->start(
+            return adapter->start_async(
                 ACTIVATION, {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
                 std::move(completion));
         });
     }
 
-    Outcome find_outcome() {
+    Outcome find_outcome_and_wait() {
         return run([this](auto completion, auto on_lookup_failed) {
-            return adapter->find_outcome(ACTIVATION, completion, on_lookup_failed);
+            return adapter->find_outcome_async(ACTIVATION, completion, on_lookup_failed);
         });
     }
 
@@ -391,7 +391,7 @@ TEST_F(NetworkManagerTest, SavesProfileAfterActivation) {
     fake->send_state({IP_CONFIG}, 150ms);
     fake->send_state({NM_DEVICE_STATE_ACTIVATED}, 160ms);
 
-    const Outcome outcome = start();
+    const Outcome outcome = start_and_wait();
     fake->stop();
 
     EXPECT_TRUE(outcome.reported);
@@ -410,7 +410,7 @@ TEST_F(NetworkManagerTest, ReportsRejectedPassphraseAfterDeletingProfile) {
         {NM_DEVICE_STATE_PREPARE}, {CONFIG}, {NM_DEVICE_STATE_NEED_AUTH}};
     create();
 
-    const Outcome outcome = start();
+    const Outcome outcome = start_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::AuthenticationFailed);
     EXPECT_TRUE(outcome.profile_deleted_first);
@@ -424,7 +424,7 @@ TEST_F(NetworkManagerTest, MapsDeviceFailureReason) {
         {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
     create();
 
-    const Outcome outcome = start();
+    const Outcome outcome = start_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::NetworkNotFound);
     EXPECT_TRUE(outcome.profile_deleted_first);
@@ -434,7 +434,7 @@ TEST_F(NetworkManagerTest, TimesOutWhenDeviceStaysConnecting) {
     fake->states_after_activation = {{NM_DEVICE_STATE_PREPARE}, {CONFIG}};
     create();
 
-    const Outcome outcome = start();
+    const Outcome outcome = start_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::Timeout);
     EXPECT_TRUE(outcome.profile_deleted_first);
@@ -445,7 +445,7 @@ TEST_F(NetworkManagerTest, ReportsRefusedActivation) {
     fake->reject_activation = true;
     create();
 
-    const Outcome outcome = start();
+    const Outcome outcome = start_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::AssociationFailed);
     EXPECT_FALSE(outcome.reported_from_inside_the_call);
@@ -456,7 +456,7 @@ TEST_F(NetworkManagerTest, ReportsRefusedActivation) {
 TEST_F(NetworkManagerTest, ReportsMissingProfileAsInterrupted) {
     create();
 
-    const Outcome outcome = find_outcome();
+    const Outcome outcome = find_outcome_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
     EXPECT_FALSE(outcome.reported_from_inside_the_call);
@@ -466,7 +466,7 @@ TEST_F(NetworkManagerTest, ReportsFailedLookupInsteadOfOutcome) {
     fake->fail_lookup = true;
     create();
 
-    const Outcome outcome = find_outcome();
+    const Outcome outcome = find_outcome_and_wait();
 
     EXPECT_TRUE(outcome.lookup_failed);
     EXPECT_FALSE(outcome.reported_from_inside_the_call);
@@ -480,7 +480,7 @@ TEST_F(NetworkManagerTest, FindsActivatedConnectionAndSavesIt) {
     fake->active_profile = PROFILE;
     create();
 
-    const Outcome outcome = find_outcome();
+    const Outcome outcome = find_outcome_and_wait();
 
     EXPECT_EQ(outcome.failure, std::nullopt);
     EXPECT_FALSE(outcome.reported_from_inside_the_call);
@@ -495,7 +495,7 @@ TEST_F(NetworkManagerTest, WaitsForConnectionStillInProgress) {
 
     fake->send_state({NM_DEVICE_STATE_ACTIVATED}, 20ms);
 
-    const Outcome outcome = find_outcome();
+    const Outcome outcome = find_outcome_and_wait();
 
     EXPECT_EQ(outcome.failure, std::nullopt);
     EXPECT_TRUE(fake->saved_to_disk);
@@ -507,7 +507,7 @@ TEST_F(NetworkManagerTest, ReportsRejectedPassphraseAfterRestart) {
     fake->active_profile = PROFILE;
     create();
 
-    const Outcome outcome = find_outcome();
+    const Outcome outcome = find_outcome_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::AuthenticationFailed);
     EXPECT_TRUE(outcome.profile_deleted_first);
@@ -520,7 +520,7 @@ TEST_F(NetworkManagerTest, ReportsReplacedConnectionAsInterrupted) {
     fake->active_profile = OTHER_PROFILE;
     create();
 
-    const Outcome outcome = find_outcome();
+    const Outcome outcome = find_outcome_and_wait();
 
     EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
     EXPECT_TRUE(outcome.profile_deleted_first);

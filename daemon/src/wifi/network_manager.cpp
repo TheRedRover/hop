@@ -132,8 +132,8 @@ NetworkManager::~NetworkManager() {
     sd_event_source_disable_unref(m_secrets_timer);
 }
 
-bool NetworkManager::start(ActivationId activation, hop::wifi::WifiCredentials credentials,
-                           Completion completion) {
+bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
+                                 Completion completion) {
     sd_bus_message* call = nullptr;
     int result =
         sd_bus_message_new_method_call(m_bus, &call, SERVICE.data(), MANAGER_PATH.data(),
@@ -180,8 +180,8 @@ bool NetworkManager::start(ActivationId activation, hop::wifi::WifiCredentials c
     return true;
 }
 
-bool NetworkManager::find_outcome(ActivationId activation, Completion completion,
-                                  LookupFailure on_lookup_failed) {
+bool NetworkManager::find_outcome_async(ActivationId activation, Completion completion,
+                                        LookupFailure on_lookup_failed) {
     std::array<char, 37> uuid{};
     uuid_unparse_lower(activation.profile_uuid.data(), uuid.data());
 
@@ -267,13 +267,13 @@ void NetworkManager::check_device(sd_bus_message* reply) {
 
     if (active_profile != m_profile) {
         log::message(LOG_INFO, "The interrupted Wi-Fi connection is not active");
-        fail(ResultCode::Interrupted);
+        fail_async(ResultCode::Interrupted);
     } else if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
-        save_profile();
+        save_profile_async();
     } else if (!connecting) {
-        fail(ResultCode::Interrupted);
+        fail_async(ResultCode::Interrupted);
     } else {
-        // Still connecting: wait for the outcome as start() does.
+        // Still connecting: wait for the outcome as start_async() does.
         log::message(LOG_INFO, "Waiting for the interrupted Wi-Fi connection");
         result = sd_event_add_time_relative(m_event, &m_timer, CLOCK_MONOTONIC,
                                             m_timeouts.connection.count(), 0, on_timeout, this);
@@ -283,7 +283,7 @@ void NetworkManager::check_device(sd_bus_message* reply) {
 
         if (result < 0) {
             log::failure("Cannot start the Wi-Fi timer: ", result);
-            fail(ResultCode::Interrupted);
+            fail_async(ResultCode::Interrupted);
         }
     }
 }
@@ -345,21 +345,21 @@ int NetworkManager::on_device_state(sd_bus_message* signal, void* userdata, sd_b
     manager->m_secrets_timer = sd_event_source_disable_unref(manager->m_secrets_timer);
 
     if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
-        manager->save_profile();
+        manager->save_profile_async();
     } else if (state == nm::NM_DEVICE_STATE_NEED_AUTH) {
         const int result = manager->start_secrets_timer();
         if (result < 0) {
             log::failure("Cannot start the Wi-Fi timer: ", result);
-            manager->fail(ResultCode::AuthenticationFailed);
+            manager->fail_async(ResultCode::AuthenticationFailed);
         }
     } else if (state == nm::NM_DEVICE_STATE_FAILED) {
-        manager->fail(result_for_device_failure(reason));
+        manager->fail_async(result_for_device_failure(reason));
     }
 
     return 0;
 }
 
-void NetworkManager::save_profile() {
+void NetworkManager::save_profile_async() {
     // Stop watching: the device is activated, only the write remains.
     m_state_match = sd_bus_slot_unref(m_state_match);
 
@@ -368,7 +368,7 @@ void NetworkManager::save_profile() {
         on_saved, this, "a{sa{sv}}ua{sv}", 0, nm::NM_SETTINGS_UPDATE2_FLAG_TO_DISK, 0);
     if (result < 0) {
         log::failure("Cannot save the Wi-Fi profile: ", result);
-        fail(ResultCode::AssociationFailed);
+        fail_async(ResultCode::AssociationFailed);
     }
 }
 
@@ -380,7 +380,7 @@ int NetworkManager::on_saved(sd_bus_message* reply, void* userdata, sd_bus_error
     // retry.
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         log_error("Cannot save the Wi-Fi profile: ", error);
-        manager->fail(ResultCode::AssociationFailed);
+        manager->fail_async(ResultCode::AssociationFailed);
         return 0;
     }
 
@@ -403,18 +403,18 @@ int NetworkManager::on_secrets_timeout(sd_event_source*, std::uint64_t, void* us
     // it at once. A request that lasts means the access point rejected it, and without a secret
     // agent NetworkManager would wait indefinitely. A missing access point fails with
     // SSID_NOT_FOUND instead; only a handshake that times out on a weak signal ends up here too.
-    manager->fail(ResultCode::AuthenticationFailed);
+    manager->fail_async(ResultCode::AuthenticationFailed);
     return 0;
 }
 
 int NetworkManager::on_timeout(sd_event_source*, std::uint64_t, void* userdata) {
     auto* manager = static_cast<NetworkManager*>(userdata);
     manager->m_timer = sd_event_source_disable_unref(manager->m_timer);
-    manager->fail(ResultCode::Timeout);
+    manager->fail_async(ResultCode::Timeout);
     return 0;
 }
 
-void NetworkManager::fail(ResultCode code) {
+void NetworkManager::fail_async(ResultCode code) {
     log::message(LOG_NOTICE, "Wi-Fi connection failed: ", to_string(code));
 
     // Stop reacting to the device and the timers while the profile is deleted.

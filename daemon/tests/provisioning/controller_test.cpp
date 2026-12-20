@@ -66,8 +66,8 @@ class FakeWifi final : public Activation {
   public:
     explicit FakeWifi(Log& log) : m_log(log) {}
 
-    bool start(ActivationId activation, WifiCredentials credentials,
-               Completion completion) override {
+    bool start_async(ActivationId activation, WifiCredentials credentials,
+                     Completion completion) override {
         if (fail_next_start) {
             fail_next_start = false;
             m_log.push_back("start wifi failed");
@@ -81,8 +81,8 @@ class FakeWifi final : public Activation {
         return true;
     }
 
-    bool find_outcome(ActivationId activation, Completion completion,
-                      LookupFailure on_lookup_failed) override {
+    bool find_outcome_async(ActivationId activation, Completion completion,
+                            LookupFailure on_lookup_failed) override {
         if (fail_next_find) {
             fail_next_find = false;
             m_log.push_back("find wifi outcome failed");
