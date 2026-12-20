@@ -36,17 +36,18 @@ class TlsTransport final : public Transport {
     [[nodiscard]]
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout) override;
 
-    /** One TLS plaintext record holds up to 16 KiB. */
+    /** The largest plaintext packet that fits in one TLS record. */
     std::size_t max_packet_size() const override {
-        return 16 * 1024;
+        return MAX_PLAINTEXT_SIZE;
     }
 
     /** Incoming plaintext is also limited to one TLS record. */
     std::size_t receive_mtu() const override {
-        return max_packet_size();
+        return MAX_PLAINTEXT_SIZE;
     }
 
   private:
+    static constexpr std::size_t MAX_PLAINTEXT_SIZE = 16 * 1024;
     using Deadline = std::chrono::steady_clock::time_point;
 
     explicit TlsTransport(std::unique_ptr<Transport> channel);
