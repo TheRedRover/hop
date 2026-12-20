@@ -1,0 +1,26 @@
+#ifndef HOP_DAEMON_SRC_WIFI_NM_ABI_HPP
+#define HOP_DAEMON_SRC_WIFI_NM_ABI_HPP
+
+#include <cstdint>
+
+/**
+ * The part of the NetworkManager D-Bus API that hopd uses, as defined in libnm's
+ * nm-dbus-interface.h. libnm-dev ships the same definitions, but hopd needs only these few.
+ * Names follow NetworkManager.
+ */
+namespace hop::daemon::wifi::nm {
+
+/** Reasons in the Device.StateChanged signal for a device that failed. */
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_IP_CONFIG_UNAVAILABLE = 5;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_NO_SECRETS = 7;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_SUPPLICANT_DISCONNECT = 8;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_SUPPLICANT_TIMEOUT = 11;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_DHCP_START_FAILED = 15;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_DHCP_ERROR = 16;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_DHCP_FAILED = 17;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_SSID_NOT_FOUND = 53;
+inline constexpr std::uint32_t NM_DEVICE_STATE_REASON_IP_ADDRESS_DUPLICATE = 64;
+
+} // namespace hop::daemon::wifi::nm
+
+#endif // HOP_DAEMON_SRC_WIFI_NM_ABI_HPP

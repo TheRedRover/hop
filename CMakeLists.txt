@@ -21,6 +21,7 @@ add_library(hop_daemon STATIC
     daemon/src/provisioning/state_machine.cpp
     daemon/src/storage/file_store.cpp
     daemon/src/storage/state_codec.cpp
+    daemon/src/wifi/failure_reason.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)
 target_link_libraries(hop_daemon PUBLIC hop hop_log PkgConfig::Systemd PRIVATE PkgConfig::Uuid)
