@@ -9,9 +9,7 @@
 #include "hop/detail/overloaded.hpp"
 #include "hop/device/device_id.hpp"
 #include "hop/security/device_key.hpp"
-#include "hop/security/secret.hpp"
 #include "hop/security/setup_secret.hpp"
-#include <array>
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
@@ -178,25 +176,6 @@ int print_replies_until_outcome(Client& client) {
     }
 }
 
-/**
- * Read the passphrase from the first line of standard input. The bytes go from the file
- * descriptor into a buffer that is wiped afterwards, so no stdio or iostream buffer keeps a copy.
- */
-hop::wifi::Passphrase read_passphrase() {
-    std::array<char, hop::wifi::Passphrase::CAPACITY> line{};
-    std::size_t length = 0;
-    char byte = 0;
-    while (length < line.size() && read(STDIN_FILENO, &byte, 1) == 1 && byte != '\n') {
-        line[length] = byte;
-        ++length;
-    }
-
-    const hop::wifi::Passphrase passphrase(std::string_view(line.data(), length));
-    hop::security::wipe_memory(line.data(), line.size());
-    hop::security::wipe_memory(&byte, sizeof(byte));
-    return passphrase;
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -280,12 +259,14 @@ int main(int argc, char** argv) {
 
     const auto security = mode == "wpa3" ? hop::wifi::PersonalSecurity::Wpa3Only
                                          : hop::wifi::PersonalSecurity::Wpa2Wpa3;
-    hop::provisioning::Configure request{
-        *attempt_id,
-        {argv[6], hop::wifi::PersonalAuth(read_passphrase().view(), security)},
-    };
-
-    error = client.send(request);
+    {
+        const auto passphrase = hop::wifi::Passphrase::read_line(STDIN_FILENO, error);
+        if (!passphrase) {
+            return fail("cannot read the passphrase", error);
+        }
+        error = client.send(hop::provisioning::Configure{
+            *attempt_id, {argv[6], hop::wifi::PersonalAuth(passphrase->view(), security)}});
+    }
     if (error < 0) {
         return fail("cannot send Configure", error);
     }

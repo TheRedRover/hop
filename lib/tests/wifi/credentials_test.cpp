@@ -1,7 +1,10 @@
 #include "hop/wifi/credentials.hpp"
+#include <cerrno>
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <string>
 #include <type_traits>
+#include <unistd.h>
 
 using hop::wifi::Passphrase;
 using hop::wifi::PersonalAuth;
@@ -88,4 +91,52 @@ TEST(Passphrase, CutsTextPastTheLimit) {
     EXPECT_EQ(passphrase.view().size(), hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH + 1);
     EXPECT_FALSE(hop::wifi::is_valid_personal_auth(
         PersonalAuth(std::string(1000, 'a'), PersonalSecurity::Wpa3Only)));
+}
+
+/** A pipe keeps input synthetic and supports a partial nonblocking read. */
+class PassphraseInput : public testing::Test {
+  protected:
+    void SetUp() override {
+        ASSERT_EQ(pipe2(fds, O_NONBLOCK | O_CLOEXEC), 0);
+    }
+
+    void TearDown() override {
+        close(fds[0]);
+        if (fds[1] >= 0) {
+            close(fds[1]);
+        }
+    }
+
+    void feed(std::string_view input) {
+        ASSERT_EQ(write(fds[1], input.data(), input.size()), static_cast<ssize_t>(input.size()));
+    }
+
+    int fds[2]{-1, -1};
+    int error = 0;
+};
+
+TEST_F(PassphraseInput, RejectsPartialInputOnReadError) {
+    feed("12345678");
+    EXPECT_FALSE(Passphrase::read_line(fds[0], error));
+    EXPECT_EQ(error, -EAGAIN);
+}
+
+TEST_F(PassphraseInput, StopsAtNewlineAndAcceptsFinalLineWithoutNewline) {
+    feed(std::string(128, 'x') + "\nlast");
+    close(fds[1]);
+    fds[1] = -1;
+    auto first = Passphrase::read_line(fds[0], error);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->view(), std::string(128, 'x'));
+    EXPECT_EQ(first->c_str()[128], '\0');
+    auto last = Passphrase::read_line(fds[0], error);
+    ASSERT_TRUE(last);
+    EXPECT_EQ(last->view(), "last");
+    EXPECT_EQ(error, 0);
+}
+
+TEST_F(PassphraseInput, RejectsOverlongLine) {
+    feed(std::string(129, 'x'));
+    EXPECT_FALSE(Passphrase::read_line(fds[0], error));
+    EXPECT_EQ(error, -EMSGSIZE);
 }

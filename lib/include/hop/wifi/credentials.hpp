@@ -4,6 +4,7 @@
 #include "hop/detail/validation.hpp"
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -27,6 +28,13 @@ class Passphrase {
   public:
     /** The most bytes kept: one more than the longest valid passphrase. */
     static constexpr std::size_t CAPACITY = WPA3_PASSPHRASE_MAX_LENGTH + 1;
+
+    /**
+     * Read one line from a borrowed descriptor and retry interrupted reads.
+     * @param error Receives zero or a negative errno. No partial result on failure.
+     */
+    [[nodiscard]]
+    static std::optional<Passphrase> read_line(int fd, int& error);
 
     Passphrase() noexcept = default;
     explicit Passphrase(std::string_view text) noexcept;
@@ -71,7 +79,7 @@ struct PersonalAuth {
     bool operator==(const PersonalAuth&) const = default;
 };
 
-/** Supported Wi-Fi authentication methods. */
+/** Reserve the authentication variant for future methods such as Enterprise. */
 using WifiAuth = std::variant<PersonalAuth>;
 
 /** Network name and authentication settings. */

@@ -10,10 +10,11 @@
 #include "hop/provisioning/result_code.hpp"
 #include "wifi/network_manager.hpp"
 #include <cstdio>
-#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unistd.h>
+#include <utility>
 #include <uuid/uuid.h>
 
 namespace {
@@ -74,14 +75,20 @@ int main(int argc, char** argv) {
 
     bool sent = false;
     if (start) {
-        std::string passphrase;
-        std::getline(std::cin, passphrase);
+        const auto passphrase = hop::wifi::Passphrase::read_line(STDIN_FILENO, error);
+        if (!passphrase) {
+            hop::log::failure("Cannot read the passphrase: ", error);
+            return 1;
+        }
         const auto security = std::string_view(argv[3]) == "wpa3"
                                   ? hop::wifi::PersonalSecurity::Wpa3Only
                                   : hop::wifi::PersonalSecurity::Wpa2Wpa3;
-        sent = manager->start_async(
-            activation, {argv[2], hop::wifi::PersonalAuth(std::move(passphrase), security)},
-            completion);
+        hop::wifi::WifiCredentials settings{argv[2],
+                                            hop::wifi::PersonalAuth(passphrase->view(), security)};
+        if (!hop::wifi::is_valid_credentials(settings)) {
+            return usage();
+        }
+        sent = manager->start_async(activation, std::move(settings), completion);
     } else {
         sent = manager->find_outcome_async(activation, completion, [event] {
             std::printf("outcome: lookup failed\n");
