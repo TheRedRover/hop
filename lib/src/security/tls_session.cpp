@@ -2,6 +2,7 @@
 #include <cerrno>
 #include <climits>
 #include <openssl/bio.h>
+#include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <vector>
 
@@ -50,6 +51,14 @@ SessionPtr new_psk_session(SSL* ssl, std::span<const std::uint8_t> psk) {
     }
 
     return session;
+}
+
+/**
+ * Drop errors that earlier OpenSSL calls on this thread left behind, for example from another
+ * session. SSL_get_error() would otherwise report one of them as a failure of the next call.
+ */
+void clear_stale_errors() {
+    ERR_clear_error();
 }
 
 } // namespace
@@ -123,6 +132,7 @@ void TlsSession::receive(std::span<const std::uint8_t> bytes) {
 }
 
 int TlsSession::continue_handshake() {
+    clear_stale_errors();
     const int result = SSL_do_handshake(m_ssl.get());
     int state = -EPROTO;
     if (result == 1 && is_established()) {
@@ -146,6 +156,7 @@ int TlsSession::send(std::span<const std::uint8_t> message) {
     }
 
     // A memory BIO never blocks, so the whole message goes into one record.
+    clear_stale_errors();
     const int written = SSL_write(m_ssl.get(), message.data(), static_cast<int>(message.size()));
     if (written != static_cast<int>(message.size())) {
         return -EPROTO;
@@ -155,6 +166,7 @@ int TlsSession::send(std::span<const std::uint8_t> message) {
 }
 
 int TlsSession::read(std::span<std::uint8_t> buffer) {
+    clear_stale_errors();
     const int length = SSL_read(m_ssl.get(), buffer.data(), static_cast<int>(buffer.size()));
     if (length > 0) {
         // SSL_read returns at most one record. Bytes left in it mean the message was cut.

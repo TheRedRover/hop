@@ -241,6 +241,26 @@ TEST_F(TlsSessionTest, ReportsAMessageThatDoesNotFit) {
     EXPECT_EQ(server->read(buffer), -EMSGSIZE);
 }
 
+TEST_F(TlsSessionTest, IgnoresTheFailureOfAnotherSession) {
+    establish();
+    ASSERT_EQ(client->send(bytes_of("one")), 0);
+    client_outbox.deliver_to(*server);
+
+    // Another pair of sessions on the same thread fails its handshake just before the read,
+    // which leaves an error in OpenSSL's per-thread queue.
+    Outbox stranger_outbox;
+    Outbox device_outbox;
+    auto stranger = make_session(TlsRole::Client, stranger_outbox, make_key("B0000000"));
+    auto device = make_session(TlsRole::Server, device_outbox);
+    ASSERT_EQ(stranger->continue_handshake(), 0);
+    stranger_outbox.deliver_to(*device);
+    ASSERT_EQ(device->continue_handshake(), -EPROTO);
+
+    std::array<std::uint8_t, 16> buffer{};
+    EXPECT_EQ(server->read(buffer), 3);
+    EXPECT_EQ(server->read(buffer), 0);
+}
+
 TEST_F(TlsSessionTest, StartsAFreshSessionAfterReconnecting) {
     establish();
     ASSERT_EQ(client->send(bytes_of("old")), 0);
