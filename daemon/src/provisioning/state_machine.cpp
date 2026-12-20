@@ -131,6 +131,7 @@ Actions StateMachine::on_startup() const {
 
 Transition StateMachine::on_configure(const ConfigureRequest& request) const {
     const auto id = request.activation.attempt_id;
+    // Choose the transition for request by the current state.
     return std::visit(
         Overloaded{
             [&](const IdleState&) {
@@ -162,6 +163,7 @@ Transition StateMachine::on_configure(const ConfigureRequest& request) const {
 
 Actions StateMachine::on_get_result(AttemptId id) const {
     const Message unknown = Error{id, ErrorCode::UnknownAttempt};
+    // Choose the reply about attempt id by the current state.
     return std::visit(
         Overloaded{
             [&](const IdleState&) { return send(unknown); },

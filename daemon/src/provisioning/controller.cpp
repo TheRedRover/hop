@@ -140,6 +140,7 @@ void Controller::run_actions(const Actions& actions,
 
         log::message(LOG_DEBUG, "Action: ", describe(action));
 
+        // Carry out the action by its type.
         std::visit(
             detail::Overloaded{
                 [&](const SendToConfigurator& send) {

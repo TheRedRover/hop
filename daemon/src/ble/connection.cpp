@@ -206,6 +206,7 @@ void Connection::on_timeout() {
 }
 
 void Connection::dispatch(hop::provisioning::Message message) {
+    // Pass a request to the handler by its type, and close the connection for any other one.
     const auto handle = hop::detail::Overloaded{
         [this](hop::provisioning::Configure& request) {
             m_handler.handle_configure(std::move(request), weak_from_this());

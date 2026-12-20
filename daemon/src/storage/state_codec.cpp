@@ -151,6 +151,7 @@ std::optional<wifi::ConnectionUuid> parse_uuid(std::string_view text) noexcept {
 std::optional<std::size_t> encode(RecordBuffer& buffer, const provisioning::State& state) noexcept {
     RecordWriter record(buffer);
     record.add(FORMAT_VERSION);
+    // Write the phase and fields by the type of state.
     std::visit(detail::Overloaded{
                    [&](const provisioning::IdleState&) { record.add(PHASE_IDLE); },
                    [&](const provisioning::FailedState& failed) {

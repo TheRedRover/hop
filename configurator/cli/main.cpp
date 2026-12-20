@@ -127,6 +127,7 @@ std::optional<AttemptId> parse_attempt_id(std::string_view text) {
 
 /** Print one reply and tell whether it ends the attempt. */
 bool print_reply(const Message& reply) {
+    // Print the reply by its type and tell whether it ends the attempt.
     const auto print = hop::detail::Overloaded{
         [](const hop::provisioning::Accepted& accepted) {
             std::printf("accepted %llu\n", static_cast<unsigned long long>(accepted.attempt_id));

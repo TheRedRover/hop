@@ -168,6 +168,7 @@ bool is_reply(const Message& message) noexcept {
 }
 
 std::optional<std::size_t> encode(const Message& message, std::span<std::uint8_t> output) {
+    // Encode the message with the overload for its type.
     return std::visit([output](const auto& alternative) { return encode(alternative, output); },
                       message);
 }

@@ -17,6 +17,7 @@ std::string with_id(std::string_view name, hop::provisioning::AttemptId id) {
 std::string describe(const hop::provisioning::Message& message) {
     namespace p = hop::provisioning;
 
+    // Describe the message by its type.
     return std::visit(
         detail::Overloaded{
             [](const p::Configure& m) { return with_id("Configure", m.attempt_id); },
@@ -41,6 +42,7 @@ std::string describe(const hop::provisioning::Message& message) {
 } // namespace
 
 std::string describe(const State& state) {
+    // Describe the state by its type.
     return std::visit(
         detail::Overloaded{
             [](const IdleState&) { return std::string("Idle"); },
@@ -55,6 +57,7 @@ std::string describe(const State& state) {
 }
 
 std::string describe(const Action& action) {
+    // Describe the action by its type.
     return std::visit(
         detail::Overloaded{
             [](const SendToConfigurator& a) { return "send " + describe(a.message); },
