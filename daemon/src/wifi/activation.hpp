@@ -21,10 +21,12 @@ class Activation {
     /** Receives std::nullopt on success or the failure reason. */
     using Completion = std::function<void(std::optional<hop::provisioning::ResultCode> failure)>;
 
-    /** Exactly one terminal callback runs. An unresolved deletion retains its failure code. */
+    /** Exactly one terminal callback runs, either complete or unresolved. */
     struct Callbacks {
         Completion complete;
-        std::function<void(std::optional<hop::provisioning::ResultCode> cleanup)> unresolved;
+        std::function<void()> unresolved;
+        /** Notify the owner before the first deletion so a restart can resume cleanup. */
+        std::function<void(hop::provisioning::ResultCode)> cleanup_started = {};
     };
 
     virtual ~Activation() = default;

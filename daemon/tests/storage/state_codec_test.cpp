@@ -29,7 +29,7 @@ TEST(StateCodec, RoundTripsEveryState) {
         {IdleState{}, "HOP1 idle\n"},
         {FailedState{42, ResultCode::AuthenticationFailed}, "HOP1 failed 42 2\n"},
         {StartingState{ActivationId{42, UUID}}, starting},
-        {StartingState{{42, UUID}, ResultCode::Timeout},
+        {CleanupState{{42, UUID}, ResultCode::Timeout},
          "HOP1 cleanup 42 " + std::string(UUID_TEXT) + " 5\n"},
         {ConfiguredState{0}, "HOP1 configured 0\n"},
         {CompletedState{18446744073709551615u}, "HOP1 completed 18446744073709551615\n"},

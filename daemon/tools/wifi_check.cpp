@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
         sd_event_exit(event, failure ? 1 : 0);
     };
 
-    NetworkManager::Callbacks callbacks{completion, [event](auto) {
+    NetworkManager::Callbacks callbacks{completion, [event] {
                                             std::printf("outcome: lookup failed\n");
                                             sd_event_exit(event, 1);
                                         }};

@@ -188,9 +188,14 @@ void Controller::finish_with_failure(std::string_view reason) {
 wifi::Activation::Callbacks Controller::make_wifi_callbacks(const wifi::ActivationId& activation) {
     return {
         [this, activation](auto failure) { on_wifi_finished(activation, failure); },
-        [this, activation](auto cleanup) {
+        [this, activation] {
             if (m_setup_running) {
-                apply_transition(m_machine.on_wifi_unresolved(activation, cleanup), {});
+                apply_transition(m_machine.on_wifi_unresolved(activation), {});
+            }
+        },
+        [this, activation](auto code) {
+            if (m_setup_running) {
+                apply_transition(m_machine.on_cleanup_started(activation, code), {});
             }
         },
     };

@@ -47,6 +47,10 @@ std::string describe(const State& state) {
                 return with_id("Failed", s.id) + ' ' + std::string(to_string(s.code));
             },
             [](const StartingState& s) { return with_id("Starting", s.activation.attempt_id); },
+            [](const CleanupState& s) {
+                return with_id("Cleanup", s.activation.attempt_id) + ' ' +
+                       std::string(to_string(s.code));
+            },
             [](const ConfiguredState& s) { return with_id("Configured", s.id); },
             [](const CompletedState& s) { return with_id("Completed", s.id); },
         },

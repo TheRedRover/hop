@@ -339,6 +339,7 @@ class NetworkManagerTest : public ::testing::Test {
     std::unique_ptr<FakeNetworkManager> fake;
     std::unique_ptr<NetworkManager> adapter;
     int create_error = 0;
+    bool disconnect_before_delete = false;
 
     /** Dispatch bus events until the request finishes or the deadline passes. */
     template <typename Predicate> bool wait_until(Predicate done) {
@@ -355,19 +356,27 @@ class NetworkManagerTest : public ::testing::Test {
         Outcome outcome;
         bool returned = false;
 
-        const bool sent =
-            request(NetworkManager::Callbacks{[&](std::optional<ResultCode> failure) {
-                                                  outcome.reported = true;
-                                                  outcome.failure = failure;
-                                                  outcome.reported_from_inside_the_call = !returned;
-                                                  outcome.profile_deleted_first = fake->deleted;
-                                              },
-                                              [&](auto cleanup) {
-                                                  outcome.cleanup = cleanup;
-                                                  outcome.reported = true;
-                                                  outcome.lookup_failed = true;
-                                                  outcome.reported_from_inside_the_call = !returned;
-                                              }});
+        NetworkManager::Callbacks callbacks{
+            [&](std::optional<ResultCode> failure) {
+                outcome.reported = true;
+                outcome.failure = failure;
+                outcome.reported_from_inside_the_call = !returned;
+                outcome.profile_deleted_first = fake->deleted;
+            },
+            [&] {
+                outcome.reported = true;
+                outcome.lookup_failed = true;
+                outcome.reported_from_inside_the_call = !returned;
+            },
+            [&](ResultCode code) {
+                EXPECT_FALSE(fake->deleted);
+                outcome.cleanup = code;
+                if (disconnect_before_delete) {
+                    sd_bus_close(m_bus);
+                }
+            },
+        };
+        const bool sent = request(std::move(callbacks));
         returned = true;
         EXPECT_TRUE(sent);
 
@@ -389,9 +398,9 @@ TEST_F(NetworkManagerTest, ASecondRequestCannotCancelAPendingLookup) {
     bool interrupted = false;
     ASSERT_TRUE(adapter->find_outcome_async(
         ACTIVATION, {[&](auto code) { interrupted = code == ResultCode::Interrupted; },
-                     [](auto) { ADD_FAILURE(); }}));
-    EXPECT_FALSE(adapter->find_outcome_async(
-        ACTIVATION, {[](auto) { ADD_FAILURE(); }, [](auto) { ADD_FAILURE(); }}));
+                     [] { ADD_FAILURE(); }}));
+    EXPECT_FALSE(adapter->find_outcome_async(ACTIVATION,
+                                             {[](auto) { ADD_FAILURE(); }, [] { ADD_FAILURE(); }}));
     EXPECT_TRUE(wait_until([&] { return interrupted; }));
 }
 
@@ -514,6 +523,21 @@ TEST_F(NetworkManagerTest, DeniedDeletionRetainsTheFailureForRecovery) {
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
+TEST_F(NetworkManagerTest, UnsentDeletionLeavesTheCandidateForRecovery) {
+    fake->states_after_activation = {
+        {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
+    create();
+    disconnect_before_delete = true;
+
+    const auto outcome = start_and_wait();
+    fake->stop();
+
+    EXPECT_TRUE(outcome.lookup_failed);
+    EXPECT_EQ(outcome.cleanup, ResultCode::NetworkNotFound);
+    EXPECT_TRUE(fake->profile_exists);
+    EXPECT_FALSE(fake->deleted);
+}
+
 TEST_F(NetworkManagerTest, PendingDeletionNeverPromotesAnActiveCandidate) {
     fake->profile_exists = true;
     fake->active_profile = PROFILE;
@@ -521,6 +545,7 @@ TEST_F(NetworkManagerTest, PendingDeletionNeverPromotesAnActiveCandidate) {
     create();
     const auto outcome = find_outcome_and_wait(ResultCode::Timeout);
     EXPECT_EQ(outcome.failure, ResultCode::Timeout);
+    EXPECT_FALSE(outcome.cleanup);
     EXPECT_TRUE(outcome.profile_deleted_first);
     EXPECT_FALSE(fake->saved_to_disk);
 }

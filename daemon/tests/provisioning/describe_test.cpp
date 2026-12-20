@@ -15,6 +15,7 @@ constexpr ActivationId ACTIVATION{42, {0xAA}};
 TEST(Describe, NamesStates) {
     EXPECT_EQ(describe(State{IdleState{}}), "Idle");
     EXPECT_EQ(describe(State{StartingState{ACTIVATION}}), "Starting 42");
+    EXPECT_EQ(describe(State{CleanupState{ACTIVATION, ResultCode::Timeout}}), "Cleanup 42 Timeout");
     EXPECT_EQ(describe(State{FailedState{42, ResultCode::Timeout}}), "Failed 42 Timeout");
     EXPECT_EQ(describe(State{CompletedState{7}}), "Completed 7");
 }

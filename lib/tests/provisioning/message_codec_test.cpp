@@ -107,7 +107,7 @@ TEST(MessageCodec, EncodesResultQueriesAndStatusUpdates) {
 
     check(encode(GetResult{1}, output), packet(MessageType::GetResult));
     check(encode(Acknowledge{1}, output), packet(MessageType::Acknowledge));
-    check(encode(Progress{1, hop::provisioning::ProgressStage{3}}, output),
+    check(encode(Progress{1, hop::provisioning::ProgressStage::CleaningUp}, output),
           packet(MessageType::Progress, {0xA1, 0, 3}));
     check(encode(Result{1, std::nullopt}, output), packet(MessageType::Result, {0xA1, 0, 0xF5}));
     check(encode(Result{1, ResultCode{0}}, output),
@@ -131,7 +131,8 @@ TEST(MessageCodec, MatchesSchema) {
     ASSERT_TRUE(accepted_message && progress_message && success && failure && query && ack &&
                 error_message);
     EXPECT_EQ(std::get<Accepted>(*accepted_message).attempt_id, 1u);
-    EXPECT_EQ(std::get<Progress>(*progress_message).stage, hop::provisioning::ProgressStage{3});
+    EXPECT_EQ(std::get<Progress>(*progress_message).stage,
+              hop::provisioning::ProgressStage::CleaningUp);
     EXPECT_FALSE(std::get<Result>(*success).error_code);
     EXPECT_EQ(std::get<Result>(*failure).error_code, ResultCode{7});
     EXPECT_EQ(std::get<GetResult>(*query).attempt_id, 1u);

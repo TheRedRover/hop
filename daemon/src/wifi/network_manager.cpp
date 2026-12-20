@@ -308,10 +308,9 @@ void NetworkManager::check_device(sd_bus_message* reply) {
 }
 
 void NetworkManager::report_unresolved() {
-    const auto cleanup = m_operation->cleanup;
     auto unresolved = std::move(m_operation->callbacks.unresolved);
     m_operation.reset();
-    unresolved(cleanup);
+    unresolved();
 }
 
 void NetworkManager::on_activation_started(sd_bus_message* reply) {
@@ -434,6 +433,11 @@ void NetworkManager::fail_async(ResultCode code) {
     m_operation->timer.reset();
     m_operation->secrets_timer.reset();
     m_operation->phase = Phase::Deleting;
+
+    if (!m_operation->cleanup && m_operation->callbacks.cleanup_started) {
+        m_operation->callbacks.cleanup_started(code);
+    }
+
     m_operation->cleanup = code;
 
     if (m_operation->profile.empty()) {

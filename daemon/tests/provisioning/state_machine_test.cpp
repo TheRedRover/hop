@@ -156,6 +156,36 @@ TEST(StateMachineStarting, IgnoresAcknowledge) {
 }
 
 // -----------------------------------------------------------------------------
+// Cleanup
+// -----------------------------------------------------------------------------
+
+TEST(StateMachineCleanup, WaitsForRemovalBeforeAllowingRetries) {
+    const StateMachine machine(CleanupState{ACTIVATION_42, ResultCode::Timeout});
+    EXPECT_EQ(machine.on_startup(), (Actions{FindWifiOutcome{ACTIVATION_42, ResultCode::Timeout}}));
+    EXPECT_EQ(machine.on_get_result(42), replies(Progress{42, ProgressStage::CleaningUp}));
+    EXPECT_EQ(machine.on_get_result(43), replies(Error{43, ErrorCode::UnknownAttempt}));
+    EXPECT_EQ(machine.on_configure(valid_request(43)), rejected(43, ErrorCode::AttemptActive));
+    EXPECT_EQ(machine.on_acknowledge(42), IGNORED);
+}
+
+TEST(StateMachineCleanup, OnlyAcceptsConfirmationOfTheOriginalFailure) {
+    const StateMachine machine(CleanupState{ACTIVATION_42, ResultCode::Timeout});
+    EXPECT_EQ(machine.on_wifi_finished(ACTIVATION_42, std::nullopt), IGNORED);
+    EXPECT_EQ(machine.on_wifi_finished(ACTIVATION_42, ResultCode::Interrupted), IGNORED);
+    EXPECT_EQ(machine.on_wifi_finished({42, PROFILE_B}, ResultCode::Timeout), IGNORED);
+    EXPECT_EQ(machine.on_wifi_unresolved({42, PROFILE_B}), IGNORED);
+    EXPECT_EQ(machine.on_cleanup_started(ACTIVATION_42, ResultCode::Interrupted), IGNORED);
+    EXPECT_EQ(machine.on_wifi_unresolved(ACTIVATION_42),
+              (Transition{std::nullopt, {FinishWithFailure{}}, {}}));
+}
+
+TEST(StateMachineStarting, IgnoresStaleCleanupCallbacks) {
+    const StateMachine machine(StartingState{ACTIVATION_42});
+    EXPECT_EQ(machine.on_cleanup_started({42, PROFILE_B}, ResultCode::Timeout), IGNORED);
+    EXPECT_EQ(machine.on_wifi_unresolved({43, PROFILE_A}), IGNORED);
+}
+
+// -----------------------------------------------------------------------------
 // Configured
 // -----------------------------------------------------------------------------
 

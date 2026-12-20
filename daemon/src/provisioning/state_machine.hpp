@@ -94,7 +94,7 @@ class StateMachine {
     [[nodiscard]]
     const State& state() const noexcept;
 
-    /** Run once after boot: in Starting, find how the interrupted Wi-Fi connection ended. */
+    /** Recover an interrupted connection or resume a pending deletion after boot. */
     [[nodiscard]]
     Actions on_startup() const;
 
@@ -119,10 +119,14 @@ class StateMachine {
     Transition on_wifi_finished(const wifi::ActivationId& activation,
                                 std::optional<hop::provisioning::ResultCode> failure) const;
 
-    /** Retain the UUID for a later deletion when the adapter cannot confirm removal. */
+    /** Save the original failure before asking NetworkManager to delete the candidate. */
     [[nodiscard]]
-    Transition on_wifi_unresolved(const wifi::ActivationId& activation,
-                                  std::optional<hop::provisioning::ResultCode> cleanup) const;
+    Transition on_cleanup_started(const wifi::ActivationId& activation,
+                                  hop::provisioning::ResultCode code) const;
+
+    /** Stop for recovery if the current operation has no reliable outcome. */
+    [[nodiscard]]
+    Transition on_wifi_unresolved(const wifi::ActivationId& activation) const;
 
     /** Switch to a state the controller has just saved. */
     void enter(State saved) noexcept;

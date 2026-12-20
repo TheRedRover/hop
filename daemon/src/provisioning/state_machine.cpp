@@ -18,7 +18,7 @@ using hop::provisioning::Result;
 using hop::provisioning::ResultCode;
 
 // -----------------------------------------------------------------------------
-// The four rules
+// State transitions
 //
 // The on_* handlers below only decide which rule applies. Each comment explains the
 // if_save_fails choice, which depends on whether Wi-Fi has already been touched.
@@ -39,11 +39,10 @@ Transition start_attempt(const wifi::ActivationId& activation) {
 }
 
 /**
- * Starting -> Configured or Failed: reply Result.
+ * Record the connection outcome or the confirmed removal of a failed candidate.
  *
  * Save fails: storage is broken and Wi-Fi may already be connected, so an error reply could
- * be false. Finish with a failure. On the next start the daemon is still in Starting and asks
- * NetworkManager how the attempt ended.
+ * be false. Restart in the last saved state to recover the outcome or retry cleanup.
  */
 Transition record_outcome(AttemptId id, std::optional<ResultCode> failure) {
     State next = ConfiguredState{id};
@@ -114,7 +113,11 @@ void StateMachine::enter(State saved) noexcept {
 
 Actions StateMachine::on_startup() const {
     if (const auto* starting = std::get_if<StartingState>(&m_state)) {
-        return {FindWifiOutcome{starting->activation, starting->cleanup}};
+        return {FindWifiOutcome{starting->activation}};
+    }
+
+    if (const auto* cleanup = std::get_if<CleanupState>(&m_state)) {
+        return {FindWifiOutcome{cleanup->activation, cleanup->code}};
     }
 
     return {};
@@ -147,6 +150,7 @@ Transition StateMachine::on_configure(const ConfigureRequest& request) const {
             },
             // One attempt at a time, even for a repeated request with the same ID.
             [&](const StartingState&) { return reject(id, ErrorCode::AttemptActive); },
+            [&](const CleanupState&) { return reject(id, ErrorCode::AttemptActive); },
             [&](const ConfiguredState&) { return reject(id, ErrorCode::ConfigurationClosed); },
             [&](const CompletedState&) { return reject(id, ErrorCode::ConfigurationClosed); },
         },
@@ -174,6 +178,13 @@ Actions StateMachine::on_get_result(AttemptId id) const {
 
                 return send(Progress{id, ProgressStage::Connecting});
             },
+            [&](const CleanupState& cleanup) {
+                if (cleanup.activation.attempt_id != id) {
+                    return send(unknown);
+                }
+
+                return send(Progress{id, ProgressStage::CleaningUp});
+            },
             [&](const ConfiguredState& configured) {
                 if (configured.id != id) {
                     return send(unknown);
@@ -198,7 +209,15 @@ Transition StateMachine::on_acknowledge(AttemptId id) const {
 
 Transition StateMachine::on_wifi_finished(const wifi::ActivationId& activation,
                                           std::optional<ResultCode> failure) const {
-    // A late callback from an earlier Wi-Fi connection carries another attempt ID or profile UUID.
+    if (const auto* cleanup = std::get_if<CleanupState>(&m_state)) {
+        // Only confirmation of the original failure can finish cleanup.
+        if (cleanup->activation != activation || failure != cleanup->code) {
+            return ignore();
+        }
+
+        return record_outcome(activation.attempt_id, cleanup->code);
+    }
+
     const auto* starting = std::get_if<StartingState>(&m_state);
     if (!starting || starting->activation != activation) {
         return ignore();
@@ -207,16 +226,30 @@ Transition StateMachine::on_wifi_finished(const wifi::ActivationId& activation,
     return record_outcome(activation.attempt_id, failure);
 }
 
-Transition StateMachine::on_wifi_unresolved(const wifi::ActivationId& activation,
-                                            std::optional<ResultCode> cleanup) const {
+Transition StateMachine::on_cleanup_started(const wifi::ActivationId& activation,
+                                            ResultCode code) const {
     const auto* starting = std::get_if<StartingState>(&m_state);
     if (!starting || starting->activation != activation) {
         return ignore();
     }
-    if (!cleanup || starting->cleanup) {
-        return {std::nullopt, {FinishWithFailure{}}, {}};
+
+    // A restart during Delete must retry removal even if the candidate is still active.
+    return {.next_state = CleanupState{activation, code},
+            .actions = {},
+            .if_save_fails = {FinishWithFailure{}}};
+}
+
+Transition StateMachine::on_wifi_unresolved(const wifi::ActivationId& activation) const {
+    const auto* starting = std::get_if<StartingState>(&m_state);
+    const auto* cleanup = std::get_if<CleanupState>(&m_state);
+
+    if ((starting && starting->activation == activation) ||
+        (cleanup && cleanup->activation == activation)) {
+        // Leave the durable UUID intact so the next start can reconcile with NetworkManager.
+        return {.next_state = std::nullopt, .actions = {FinishWithFailure{}}, .if_save_fails = {}};
     }
-    return {StartingState{activation, cleanup}, {FinishWithFailure{}}, {FinishWithFailure{}}};
+
+    return ignore();
 }
 
 } // namespace hop::daemon::provisioning

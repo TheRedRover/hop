@@ -12,6 +12,8 @@ enum class ProgressStage : std::uint64_t {
     Connecting = 1,
     /** The device is waiting for a usable IP address. */
     ObtainingAddress = 2,
+    /** The failed candidate is being removed before another attempt can start. */
+    CleaningUp = 3,
 };
 
 /** Return a diagnostic name for a progress stage. */
@@ -22,6 +24,8 @@ constexpr std::string_view to_string(ProgressStage stage) noexcept {
             return "Connecting";
         case ProgressStage::ObtainingAddress:
             return "ObtainingAddress";
+        case ProgressStage::CleaningUp:
+            return "CleaningUp";
     }
 
     return "Unknown";

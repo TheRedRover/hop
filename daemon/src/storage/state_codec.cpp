@@ -162,12 +162,15 @@ std::optional<std::size_t> encode(RecordBuffer& buffer, const provisioning::Stat
                        record.add(static_cast<std::uint64_t>(failed.code));
                    },
                    [&](const provisioning::StartingState& starting) {
-                       record.add(starting.cleanup ? PHASE_CLEANUP : PHASE_STARTING);
+                       record.add(PHASE_STARTING);
                        record.add(starting.activation.attempt_id);
                        record.add(starting.activation.profile_uuid);
-                       if (starting.cleanup) {
-                           record.add(static_cast<std::uint64_t>(*starting.cleanup));
-                       }
+                   },
+                   [&](const provisioning::CleanupState& cleanup) {
+                       record.add(PHASE_CLEANUP);
+                       record.add(cleanup.activation.attempt_id);
+                       record.add(cleanup.activation.profile_uuid);
+                       record.add(static_cast<std::uint64_t>(cleanup.code));
                    },
                    [&](const provisioning::ConfiguredState& configured) {
                        record.add(PHASE_CONFIGURED);
@@ -239,8 +242,10 @@ std::optional<provisioning::State> decode(std::string_view record) noexcept {
             if (!code) {
                 return std::nullopt;
             }
-            return provisioning::StartingState{{*id, *uuid}, hop::provisioning::ResultCode{*code}};
+
+            return provisioning::CleanupState{{*id, *uuid}, hop::provisioning::ResultCode{*code}};
         }
+
         return provisioning::StartingState{{*id, *uuid}};
     }
 

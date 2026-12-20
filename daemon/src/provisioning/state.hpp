@@ -4,7 +4,6 @@
 #include "hop/provisioning/attempt_id.hpp"
 #include "hop/provisioning/result_code.hpp"
 #include "wifi/activation_id.hpp"
-#include <optional>
 #include <variant>
 
 namespace hop::daemon::provisioning {
@@ -25,10 +24,16 @@ struct FailedState {
 /** An attempt was accepted. The Wi-Fi connection with this profile UUID may be in progress. */
 struct StartingState {
     wifi::ActivationId activation;
-    /** A failed attempt whose profile still needs to be removed. */
-    std::optional<hop::provisioning::ResultCode> cleanup = {};
 
     bool operator==(const StartingState&) const = default;
+};
+
+/** A failed attempt whose candidate must be removed before its result is published. */
+struct CleanupState {
+    wifi::ActivationId activation;
+    hop::provisioning::ResultCode code;
+
+    bool operator==(const CleanupState&) const = default;
 };
 
 /** The Wi-Fi connection succeeded. The configurator has yet to acknowledge it. */
@@ -46,7 +51,8 @@ struct CompletedState {
 };
 
 /** The durable provisioning state. It never contains credentials. */
-using State = std::variant<IdleState, FailedState, StartingState, ConfiguredState, CompletedState>;
+using State = std::variant<IdleState, FailedState, StartingState, CleanupState, ConfiguredState,
+                           CompletedState>;
 
 } // namespace hop::daemon::provisioning
 

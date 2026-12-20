@@ -271,7 +271,7 @@ TEST_F(ControllerTest, FinishesWhenWifiLookupFails) {
     create(StartingState{{42, PROFILE_A}});
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
 
-    wifi->requests.at(0).unresolved(std::nullopt);
+    wifi->requests.at(0).unresolved();
 
     EXPECT_EQ(log, (Log{"find wifi outcome", "finish with failure"}));
     EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
@@ -281,16 +281,43 @@ TEST_F(ControllerTest, RecoversPendingCleanupBeforePublishingFailure) {
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     controller->handle_configure(configure(42), session);
     log.clear();
-    wifi->requests.at(0).unresolved(ResultCode::Timeout);
+    wifi->requests.at(0).cleanup_started(ResultCode::Timeout);
+    EXPECT_EQ(log, (Log{"save"}));
+    wifi->requests.at(0).unresolved();
     EXPECT_EQ(log, (Log{"save", "finish with failure"}));
-    EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}, ResultCode::Timeout})});
+    EXPECT_EQ(store->saved, State{(CleanupState{{42, PROFILE_A}, ResultCode::Timeout})});
 
     create(store->saved);
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
     EXPECT_EQ(wifi->pending_cleanup, ResultCode::Timeout);
     EXPECT_EQ(wifi->outcome_queries, (std::vector<ActivationId>{{42, PROFILE_A}}));
+    controller->handle_get_result({42}, session);
+    EXPECT_EQ(session->replies.back(), Reply{(Progress{42, ProgressStage::CleaningUp})});
     wifi->requests.at(0).complete(ResultCode::Timeout);
+    EXPECT_EQ(session->replies.back(), Reply{(Result{42, ResultCode::Timeout})});
     EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Timeout})});
+}
+
+TEST_F(ControllerTest, ReportsCleanupWhileTheFirstDeleteIsPending) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    controller->handle_configure(configure(42), session);
+    wifi->requests.at(0).cleanup_started(ResultCode::AuthenticationFailed);
+    controller->handle_get_result({42}, session);
+    EXPECT_EQ(session->replies.back(), Reply{(Progress{42, ProgressStage::CleaningUp})});
+
+    wifi->requests.at(0).complete(ResultCode::AuthenticationFailed);
+    EXPECT_EQ(session->replies.back(), Reply{(Result{42, ResultCode::AuthenticationFailed})});
+}
+
+TEST_F(ControllerTest, FailedCleanupSaveStopsWithoutPublishingTheOutcome) {
+    ASSERT_EQ(controller->start(), StartupResult::RunSetup);
+    controller->handle_configure(configure(42), session);
+    log.clear();
+    store->fail_next_save = true;
+    wifi->requests.at(0).cleanup_started(ResultCode::Timeout);
+    wifi->requests.at(0).complete(ResultCode::Timeout);
+    EXPECT_EQ(log, (Log{"save failed", "finish with failure"}));
+    EXPECT_EQ(store->saved, State{(StartingState{{42, PROFILE_A}})});
 }
 
 TEST_F(ControllerTest, ReportsUnsentAttemptAfterRestart) {

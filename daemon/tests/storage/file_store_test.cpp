@@ -48,6 +48,7 @@ TEST_F(FileStoreTest, ReopensEachState) {
     const auto id = std::numeric_limits<std::uint64_t>::max();
     const State states[] = {
         StartingState{{id, hop::daemon::wifi::ConnectionUuid{1, 2, 3}}},
+        CleanupState{{id, hop::daemon::wifi::ConnectionUuid{1, 2, 3}}, ResultCode::Timeout},
         FailedState{id, ResultCode::AuthenticationFailed},
         ConfiguredState{id},
         CompletedState{id},
@@ -70,7 +71,7 @@ TEST_F(FileStoreTest, ReplacesPrivateFileAtomically) {
     std::string line;
     ASSERT_TRUE(std::getline(previous, line));
     EXPECT_EQ(line, "HOP1 failed 41 2");
-    struct stat status {};
+    struct stat status{};
     ASSERT_EQ(stat(path.c_str(), &status), 0);
     EXPECT_EQ(status.st_mode & 0777, 0600);
 }
