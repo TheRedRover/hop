@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace hop::daemon::provisioning {
 
@@ -92,8 +93,8 @@ class Controller final : public RequestHandler {
     void run_actions(const Actions& actions,
                      std::optional<hop::wifi::WifiCredentials>& credentials);
 
-    /** Stop the daemon when the outcome of an interrupted connection cannot be found. */
-    void finish_no_outcome();
+    /** Log why the setup cannot go on, stop handling requests and stop the daemon. */
+    void finish_with_failure(std::string_view reason);
 
     /**
      * Build the adapter callback for one Wi-Fi connection. It carries the activation, so the

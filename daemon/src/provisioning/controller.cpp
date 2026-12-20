@@ -151,9 +151,7 @@ void Controller::run_actions(const Actions& actions,
                 [&](const StartWifi& start) {
                     // The machine requests StartWifi only for a Configure request.
                     if (!credentials) {
-                        log::message(LOG_ERR, "Cannot start Wi-Fi: no credentials");
-                        m_setup_running = false;
-                        m_service.finish_with_failure();
+                        finish_with_failure("Cannot start Wi-Fi: no credentials");
                         return;
                     }
 
@@ -164,19 +162,19 @@ void Controller::run_actions(const Actions& actions,
                     // so recovery after the restart reports the attempt.
                     const auto completion = make_wifi_callback(start.activation);
                     if (!m_wifi->start_async(start.activation, std::move(settings), completion)) {
-                        log::message(LOG_ERR, "Cannot send the Wi-Fi request");
-                        m_setup_running = false;
-                        m_service.finish_with_failure();
+                        finish_with_failure("Cannot send the Wi-Fi request");
                     }
                 },
                 [&](const FindWifiOutcome& find) {
                     // Without the outcome the attempt can never be reported, so the
                     // daemon stops and systemd restarts it.
                     const auto completion = make_wifi_callback(find.activation);
-                    const auto on_lookup_failed = [this] { finish_no_outcome(); };
+                    const auto on_lookup_failed = [this] {
+                        finish_with_failure("Cannot find the Wi-Fi outcome");
+                    };
                     if (!m_wifi->find_outcome_async(find.activation, completion,
                                                     on_lookup_failed)) {
-                        finish_no_outcome();
+                        on_lookup_failed();
                     }
                 },
                 [&](const FinishWithSuccess&) {
@@ -184,16 +182,15 @@ void Controller::run_actions(const Actions& actions,
                     m_service.finish_with_success();
                 },
                 [&](const FinishWithFailure&) {
-                    m_setup_running = false;
-                    m_service.finish_with_failure();
+                    finish_with_failure("Stopped: the Wi-Fi outcome cannot be saved");
                 },
             },
             action);
     }
 }
 
-void Controller::finish_no_outcome() {
-    log::message(LOG_ERR, "Cannot find the Wi-Fi outcome");
+void Controller::finish_with_failure(std::string_view reason) {
+    log::message(LOG_ERR, reason);
     m_setup_running = false;
     m_service.finish_with_failure();
 }
