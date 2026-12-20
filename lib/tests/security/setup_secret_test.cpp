@@ -1,4 +1,7 @@
 #include "hop/security/setup_secret.hpp"
+#include <cerrno>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <string>
 
@@ -40,4 +43,37 @@ TEST(SetupSecret, ParsesIntoKeyBytes) {
 TEST(SetupSecret, ParsesNothingFromInvalidText) {
     EXPECT_FALSE(hop::security::parse_setup_secret(std::string(63, 'a')));
     EXPECT_FALSE(hop::security::parse_setup_secret(std::string(63, 'a') + 'G'));
+}
+
+/** Read the secret from the first line of a file, with or without a newline. */
+TEST(SetupSecret, ReadsTheFirstLineOfAFile) {
+    const auto path = std::filesystem::path(testing::TempDir()) / "setup-secret";
+    const std::string hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+    for (const std::string& content : {hex, hex + "\n", hex + "\r\n"}) {
+        std::ofstream(path) << content;
+        int error = 1;
+        const auto secret = hop::security::read_setup_secret(path.c_str(), error);
+        ASSERT_TRUE(secret);
+        EXPECT_EQ(error, 0);
+        EXPECT_EQ(secret->bytes()[31], 0x1F);
+    }
+
+    std::filesystem::remove(path);
+}
+
+/** Tell a missing file from a file that holds no secret. */
+TEST(SetupSecret, ReportsWhyAFileHoldsNoSecret) {
+    const auto path = std::filesystem::path(testing::TempDir()) / "setup-secret";
+    int error = 0;
+
+    std::filesystem::remove(path);
+    EXPECT_FALSE(hop::security::read_setup_secret(path.c_str(), error));
+    EXPECT_EQ(error, -ENOENT);
+
+    std::ofstream(path) << "not a secret\n";
+    EXPECT_FALSE(hop::security::read_setup_secret(path.c_str(), error));
+    EXPECT_EQ(error, -EINVAL);
+
+    std::filesystem::remove(path);
 }

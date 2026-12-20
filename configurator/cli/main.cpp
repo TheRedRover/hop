@@ -9,17 +9,14 @@
 #include "hop/detail/overloaded.hpp"
 #include "hop/device/device_id.hpp"
 #include "hop/security/setup_secret.hpp"
-#include <array>
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
-#include <fcntl.h>
 #include <iostream>
 #include <string.h>
 #include <string>
 #include <string_view>
-#include <unistd.h>
 #include <utility>
 #include <variant>
 
@@ -127,32 +124,6 @@ std::optional<AttemptId> parse_attempt_id(std::string_view text) {
     return id;
 }
 
-/** Read the setup secret from the first line of a file. */
-std::optional<hop::security::Secret> read_setup_secret(const char* path, int& error) {
-    const int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        error = -errno;
-        return std::nullopt;
-    }
-
-    // Read into a fixed buffer, so the secret is not copied around, and wipe it afterwards.
-    std::array<char, 128> text{};
-    const ssize_t length = read(fd, text.data(), text.size());
-    error = length < 0 ? -errno : 0;
-    close(fd);
-
-    std::string_view line(text.data(), length > 0 ? static_cast<std::size_t>(length) : 0);
-    line = line.substr(0, line.find_first_of("\r\n"));
-
-    auto secret = hop::security::parse_setup_secret(line);
-    explicit_bzero(text.data(), text.size());
-    if (!secret && error == 0) {
-        error = -EINVAL;
-    }
-
-    return secret;
-}
-
 /** Print one reply and tell whether it ends the attempt. */
 bool print_reply(const Message& reply) {
     const auto print = hop::detail::Overloaded{
@@ -250,7 +221,7 @@ int main(int argc, char** argv) {
     }
 
     int error = 0;
-    const auto psk = read_setup_secret(argv[4], error);
+    const auto psk = hop::security::read_setup_secret(argv[4], error);
     if (!psk) {
         return fail("cannot read the setup secret", error);
     }

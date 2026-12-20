@@ -24,6 +24,15 @@ constexpr bool is_valid_setup_secret_format(std::string_view secret) noexcept {
 [[nodiscard]]
 std::optional<Secret> parse_setup_secret(std::string_view hex);
 
+/**
+ * Read a setup secret from the first line of a file.
+ *
+ * @param error Set to -EINVAL if the line is not a setup secret, or to the negative errno of a
+ *              failed read.
+ */
+[[nodiscard]]
+std::optional<Secret> read_setup_secret(const char* path, int& error);
+
 } // namespace hop::security
 
 #endif // HOP_LIB_INCLUDE_HOP_SECURITY_SETUP_SECRET_HPP
