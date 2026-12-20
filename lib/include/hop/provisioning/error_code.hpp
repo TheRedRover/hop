@@ -2,6 +2,7 @@
 #define HOP_LIB_INCLUDE_HOP_PROVISIONING_ERROR_CODE_HPP
 
 #include <cstdint>
+#include <string_view>
 
 namespace hop::provisioning {
 
@@ -20,6 +21,27 @@ enum class ErrorCode : std::uint64_t {
     /** No active or retained attempt matches the queried ID. */
     UnknownAttempt = 6,
 };
+
+/** Return a diagnostic name for an error code. */
+[[nodiscard]]
+constexpr std::string_view to_string(ErrorCode code) noexcept {
+    switch (code) {
+        case ErrorCode::InvalidCredentials:
+            return "InvalidCredentials";
+        case ErrorCode::AttemptActive:
+            return "AttemptActive";
+        case ErrorCode::AttemptAlreadyCompleted:
+            return "AttemptAlreadyCompleted";
+        case ErrorCode::ConfigurationClosed:
+            return "ConfigurationClosed";
+        case ErrorCode::StorageWriteFailed:
+            return "StorageWriteFailed";
+        case ErrorCode::UnknownAttempt:
+            return "UnknownAttempt";
+    }
+
+    return "Unknown";
+}
 
 } // namespace hop::provisioning
 

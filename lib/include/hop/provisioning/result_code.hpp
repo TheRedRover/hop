@@ -2,6 +2,7 @@
 #define HOP_LIB_INCLUDE_HOP_PROVISIONING_RESULT_CODE_HPP
 
 #include <cstdint>
+#include <string_view>
 
 namespace hop::provisioning {
 
@@ -20,6 +21,27 @@ enum class ResultCode : std::uint64_t {
     /** Association failed and NetworkManager gave no more specific reason. */
     AssociationFailed = 6,
 };
+
+/** Return a diagnostic name for a result code. */
+[[nodiscard]]
+constexpr std::string_view to_string(ResultCode code) noexcept {
+    switch (code) {
+        case ResultCode::Interrupted:
+            return "Interrupted";
+        case ResultCode::AuthenticationFailed:
+            return "AuthenticationFailed";
+        case ResultCode::NetworkNotFound:
+            return "NetworkNotFound";
+        case ResultCode::NoAddress:
+            return "NoAddress";
+        case ResultCode::Timeout:
+            return "Timeout";
+        case ResultCode::AssociationFailed:
+            return "AssociationFailed";
+    }
+
+    return "Unknown";
+}
 
 } // namespace hop::provisioning
 

@@ -5,6 +5,7 @@ add_executable(hop_lib_tests
     protocol/version_test.cpp
     transport/ble/local_name_test.cpp
     provisioning/message_type_test.cpp
+    provisioning/code_names_test.cpp
     provisioning/attempt_id_test.cpp
     provisioning/message_codec_test.cpp
     log/log_test.cpp
