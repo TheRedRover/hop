@@ -13,7 +13,7 @@ namespace hop::daemon::wifi {
  * Connect to a Wi-Fi network and report the outcome asynchronously.
  *
  * Implementations invoke the completion of each sent request once, on the daemon event loop,
- * and never before start() or recover() returns. Destroying the adapter cancels pending
+ * and never before start() or find_outcome() returns. Destroying the adapter cancels pending
  * completions.
  */
 class Activation {
@@ -34,12 +34,13 @@ class Activation {
                        Completion completion) = 0;
 
     /**
-     * Report the outcome of a connection that a daemon restart interrupted.
+     * Report the outcome of a connection that a daemon restart interrupted, waiting for it if
+     * the connection is still in progress. Nothing is started again.
      *
      * A missing profile means the connection never started or did not survive a reboot, and
      * the outcome is Interrupted.
      */
-    virtual void recover(ActivationId activation, Completion completion) = 0;
+    virtual void find_outcome(ActivationId activation, Completion completion) = 0;
 };
 
 } // namespace hop::daemon::wifi

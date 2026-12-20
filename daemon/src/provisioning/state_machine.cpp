@@ -78,8 +78,8 @@ Transition close_setup(AttemptId id) {
  * stays; the answer arrives later through on_wifi_finished(). Credentials are never stored,
  * so the connection cannot be started again.
  */
-Actions resume_wifi(const wifi::ActivationId& activation) {
-    return {RecoverWifi{activation}};
+Actions find_outcome(const wifi::ActivationId& activation) {
+    return {FindWifiOutcome{activation}};
 }
 
 // -----------------------------------------------------------------------------
@@ -123,7 +123,7 @@ void StateMachine::enter(State saved) noexcept {
 
 Actions StateMachine::on_startup() const {
     if (const auto* starting = std::get_if<StartingState>(&m_state)) {
-        return resume_wifi(starting->activation);
+        return find_outcome(starting->activation);
     }
 
     return {};

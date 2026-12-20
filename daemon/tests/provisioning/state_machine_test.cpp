@@ -111,9 +111,9 @@ TEST(StateMachineFailed, IgnoresAcknowledge) {
 // Starting
 // -----------------------------------------------------------------------------
 
-TEST(StateMachineStarting, RecoversWifiAfterRestart) {
+TEST(StateMachineStarting, FindsWifiOutcomeAfterRestart) {
     const StateMachine machine(StartingState{ACTIVATION_42});
-    EXPECT_EQ(machine.on_startup(), (Actions{RecoverWifi{ACTIVATION_42}}));
+    EXPECT_EQ(machine.on_startup(), (Actions{FindWifiOutcome{ACTIVATION_42}}));
 }
 
 TEST(StateMachineStarting, RejectsEveryConfigure) {

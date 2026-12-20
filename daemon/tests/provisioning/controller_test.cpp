@@ -81,14 +81,14 @@ class FakeWifi final : public Activation {
         return true;
     }
 
-    void recover(ActivationId activation, Completion completion) override {
-        m_log.push_back("recover wifi");
-        recovered.push_back(activation);
+    void find_outcome(ActivationId activation, Completion completion) override {
+        m_log.push_back("find wifi outcome");
+        outcome_queries.push_back(activation);
         completions.push_back(std::move(completion));
     }
 
     std::vector<ActivationId> started;
-    std::vector<ActivationId> recovered;
+    std::vector<ActivationId> outcome_queries;
     std::vector<WifiCredentials> received;
     std::vector<Completion> completions;
     bool fail_next_start = false;
@@ -180,10 +180,10 @@ TEST_F(ControllerTest, ReportsUnreadableStorage) {
     EXPECT_TRUE(log.empty());
 }
 
-TEST_F(ControllerTest, RecoversInterruptedWifi) {
+TEST_F(ControllerTest, FindsOutcomeOfInterruptedWifi) {
     create(StartingState{{42, PROFILE_A}});
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
-    EXPECT_EQ(wifi->recovered, (std::vector<ActivationId>{{42, PROFILE_A}}));
+    EXPECT_EQ(wifi->outcome_queries, (std::vector<ActivationId>{{42, PROFILE_A}}));
 
     controller->handle_get_result({42}, session);
     wifi->completions.at(0)(ResultCode::Interrupted);
@@ -252,7 +252,7 @@ TEST_F(ControllerTest, ReportsUnsentAttemptAfterRestart) {
 
     create(store->saved);
     ASSERT_EQ(controller->start(), StartupResult::RunSetup);
-    EXPECT_EQ(wifi->recovered, (std::vector<ActivationId>{{42, PROFILE_A}}));
+    EXPECT_EQ(wifi->outcome_queries, (std::vector<ActivationId>{{42, PROFILE_A}}));
 
     wifi->completions.at(0)(ResultCode::Interrupted);
     EXPECT_EQ(store->saved, State{(FailedState{42, ResultCode::Interrupted})});

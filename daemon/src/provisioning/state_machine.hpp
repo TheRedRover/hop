@@ -32,10 +32,10 @@ struct StartWifi {
 };
 
 /** Ask the adapter how a Wi-Fi connection interrupted by a daemon restart ended. */
-struct RecoverWifi {
+struct FindWifiOutcome {
     wifi::ActivationId activation;
 
-    bool operator==(const RecoverWifi&) const = default;
+    bool operator==(const FindWifiOutcome&) const = default;
 };
 
 /** Stop because setup is done. The daemon then exits with a success status. */
@@ -48,8 +48,8 @@ struct FinishWithFailure {
     bool operator==(const FinishWithFailure&) const = default;
 };
 
-using Action =
-    std::variant<SendToConfigurator, StartWifi, RecoverWifi, FinishWithSuccess, FinishWithFailure>;
+using Action = std::variant<SendToConfigurator, StartWifi, FindWifiOutcome, FinishWithSuccess,
+                            FinishWithFailure>;
 
 /** Executed in order. Nothing runs after a FinishWith* action because the daemon stops. */
 using Actions = std::vector<Action>;
@@ -100,7 +100,7 @@ struct ConfigureRequest {
  *   start_attempt   Idle/Failed -> Starting        Accepted, start Wi-Fi   Error 5
  *   record_outcome  Starting -> Configured/Failed  Result                  finish with failure
  *   close_setup     Configured -> Completed        finish with success     Error 5
- *   resume_wifi     after boot in Starting         recover Wi-Fi           (nothing is saved)
+ *   find_outcome    after boot in Starting         find Wi-Fi outcome      (nothing is saved)
  *
  * What each event does in each state. Anything other than a rule keeps the state:
  *
@@ -129,7 +129,7 @@ class StateMachine {
     [[nodiscard]]
     const State& state() const noexcept;
 
-    /** Run once after boot: if the daemon stopped in Starting, recover the Wi-Fi connection. */
+    /** Run once after boot: in Starting, find how the interrupted Wi-Fi connection ended. */
     [[nodiscard]]
     Actions on_startup() const;
 

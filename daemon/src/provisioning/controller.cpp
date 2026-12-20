@@ -167,9 +167,9 @@ void Controller::run_actions(const Actions& actions,
                                m_service.finish_with_failure();
                            }
                        },
-                       [&](const RecoverWifi& recover) {
-                           m_wifi->recover(recover.activation,
-                                           make_wifi_callback(recover.activation));
+                       [&](const FindWifiOutcome& find) {
+                           m_wifi->find_outcome(find.activation,
+                                                make_wifi_callback(find.activation));
                        },
                        [&](const FinishWithSuccess&) {
                            m_setup_running = false;

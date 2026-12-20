@@ -206,7 +206,7 @@ parallel and each event is handled completely before the next.
   Raspberry Pi OS Bookworm). The test Pi runs Trixie with libsystemd 257.
 - `hopd` reports `READY=1` to systemd once the loop is set up.
 - The Wi-Fi adapter reports each outcome on the loop, never from inside
-  `start()` or `recover()`. If a request cannot be sent at all, `start()`
+  `start()` or `find_outcome()`. If a request cannot be sent at all, `start()`
   returns `false` and no completion follows.
 
 Errors that leave the daemon unable to work stop it with a failure status:
@@ -253,12 +253,12 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
     (done). One connection at a time, so replies always reach the configurator
     that is connected.
   - B.3 NetworkManager adapter, and the controller wired into `main`:
-    - `start()` creates and activates the profile. `recover()` looks it up
-      and also returns `false` when its request cannot be sent.
+    - `start()` creates and activates the profile. `find_outcome()` looks it
+      up and also returns `false` when its request cannot be sent.
     - Delete the profile of a failed or interrupted attempt.
     - `main` runs the controller with a real `Service` that stops the loop
-      with the matching status. A failed `recover()` during startup exits with
-      a failure before `READY=1`.
+      with the matching status. A failed `find_outcome()` during startup exits
+      with a failure before `READY=1`.
     - Log events and state transitions, never credentials.
   - B.4 Minimal CLI client.
 - C. TLS-PSK session in `libhop`, with tests for a wrong secret, a stranger,

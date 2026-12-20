@@ -59,7 +59,9 @@ std::string describe(const Action& action) {
         detail::Overloaded{
             [](const SendToConfigurator& a) { return "send " + describe(a.message); },
             [](const StartWifi& a) { return with_id("start Wi-Fi", a.activation.attempt_id); },
-            [](const RecoverWifi& a) { return with_id("recover Wi-Fi", a.activation.attempt_id); },
+            [](const FindWifiOutcome& a) {
+                return with_id("find Wi-Fi outcome", a.activation.attempt_id);
+            },
             [](const FinishWithSuccess&) { return std::string("finish with success"); },
             [](const FinishWithFailure&) { return std::string("finish with failure"); },
         },
