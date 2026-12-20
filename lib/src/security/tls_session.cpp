@@ -73,6 +73,9 @@ std::unique_ptr<TlsSession> TlsSession::create(TlsRole role, const DeviceKey& ke
 
     SSL_CTX_set_options(context, SSL_OP_NO_TICKET);
     if (client) {
+        // The server may skip the PSK and send a certificate instead. With no trusted
+        // certificates loaded, the client rejects every one of them.
+        SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
         SSL_CTX_set_psk_use_session_callback(context, on_client_psk);
     } else {
         SSL_CTX_set_psk_find_session_callback(context, on_server_psk);
@@ -122,7 +125,7 @@ void TlsSession::receive(std::span<const std::uint8_t> bytes) {
 int TlsSession::continue_handshake() {
     const int result = SSL_do_handshake(m_ssl.get());
     int state = -EPROTO;
-    if (result == 1) {
+    if (result == 1 && is_established()) {
         state = 1;
     } else if (SSL_get_error(m_ssl.get(), result) == SSL_ERROR_WANT_READ) {
         state = 0;
@@ -138,7 +141,7 @@ int TlsSession::continue_handshake() {
 }
 
 int TlsSession::send(std::span<const std::uint8_t> message) {
-    if (!SSL_is_init_finished(m_ssl.get()) || message.size() > INT_MAX) {
+    if (!is_established() || message.size() > INT_MAX) {
         return -EPROTO;
     }
 
@@ -183,7 +186,12 @@ int TlsSession::send_queued() {
 }
 
 bool TlsSession::has_forward_secrecy() const {
-    return SSL_is_init_finished(m_ssl.get()) && SSL_get_negotiated_group(m_ssl.get()) != 0;
+    return is_established() && SSL_get_negotiated_group(m_ssl.get()) != 0;
+}
+
+bool TlsSession::is_established() const {
+    // A server may finish a certificate handshake instead, which proves nothing about the secret.
+    return SSL_is_init_finished(m_ssl.get()) && SSL_session_reused(m_ssl.get()) == 1;
 }
 
 int TlsSession::on_client_psk(SSL* ssl, const EVP_MD* digest, const unsigned char** identity,

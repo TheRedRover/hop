@@ -95,6 +95,10 @@ class TlsSession {
 
     TlsSession(const DeviceKey& key, transport::PacketSink& peer);
 
+    /** Check that the handshake has finished and used the PSK, which proves the peer's secret. */
+    [[nodiscard]]
+    bool is_established() const;
+
     /** Send the bytes OpenSSL has queued for the peer, if any. */
     [[nodiscard]]
     int send_queued();

@@ -13,7 +13,8 @@ add_executable(hop_lib_tests
     provisioning/message_codec_test.cpp
     log/log_test.cpp
 )
-target_link_libraries(hop_lib_tests PRIVATE hop hop_cbor hop_log GTest::gtest_main)
+target_link_libraries(hop_lib_tests
+    PRIVATE hop hop_cbor hop_log OpenSSL::SSL OpenSSL::Crypto GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
 

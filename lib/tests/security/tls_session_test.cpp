@@ -4,6 +4,10 @@
 #include <cerrno>
 #include <gtest/gtest.h>
 #include <memory>
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +64,52 @@ std::unique_ptr<TlsSession> make_session(TlsRole role, Outbox& outbox,
 std::span<const std::uint8_t> bytes_of(std::string_view text) {
     return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
+
+/** A TLS 1.3 server that knows no PSK and proves itself with a self-signed certificate. */
+class CertificateServer {
+  public:
+    CertificateServer() {
+        EVP_PKEY* key = EVP_EC_gen("P-256");
+        X509* certificate = X509_new();
+        X509_gmtime_adj(X509_getm_notBefore(certificate), 0);
+        X509_gmtime_adj(X509_getm_notAfter(certificate), 3600);
+        X509_set_pubkey(certificate, key);
+        X509_set_issuer_name(certificate, X509_get_subject_name(certificate));
+        X509_sign(certificate, key, EVP_sha256());
+
+        SSL_CTX_use_certificate(m_context.get(), certificate);
+        SSL_CTX_use_PrivateKey(m_context.get(), key);
+        X509_free(certificate);
+        EVP_PKEY_free(key);
+
+        // The SSL object copies the certificate from the context, so it comes last.
+        m_ssl.reset(SSL_new(m_context.get()));
+        BIO* incoming = BIO_new(BIO_s_mem());
+        BIO_set_mem_eof_return(incoming, -1);
+        SSL_set_bio(m_ssl.get(), incoming, BIO_new(BIO_s_mem()));
+        SSL_set_accept_state(m_ssl.get());
+    }
+
+    /** Take the packets the client sent and pass the answer back to it. */
+    void answer(Outbox& from_client, TlsSession& client) {
+        for (const Packet& packet : from_client.packets) {
+            BIO_write(SSL_get_rbio(m_ssl.get()), packet.data(), static_cast<int>(packet.size()));
+        }
+
+        from_client.packets.clear();
+        SSL_do_handshake(m_ssl.get());
+
+        BIO* outgoing = SSL_get_wbio(m_ssl.get());
+        Packet reply(BIO_ctrl_pending(outgoing));
+        BIO_read(outgoing, reply.data(), static_cast<int>(reply.size()));
+        client.receive(reply);
+    }
+
+  private:
+    std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> m_context{SSL_CTX_new(TLS_server_method()),
+                                                                SSL_CTX_free};
+    std::unique_ptr<SSL, decltype(&SSL_free)> m_ssl{nullptr, SSL_free};
+};
 
 /** Handshake results of both sides. */
 struct Outcome {
@@ -121,6 +171,19 @@ TEST_F(TlsSessionTest, FailsForAnotherDevice) {
     const Outcome outcome = run_handshake();
     EXPECT_EQ(outcome.server, -EPROTO);
     EXPECT_EQ(outcome.client, -EPROTO);
+}
+
+TEST_F(TlsSessionTest, RejectsAServerThatSkipsThePsk) {
+    CertificateServer impostor;
+
+    int state = client->continue_handshake();
+    for (int flight = 0; flight < 4 && state == 0; ++flight) {
+        impostor.answer(client_outbox, *client);
+        state = client->continue_handshake();
+    }
+
+    EXPECT_EQ(state, -EPROTO);
+    EXPECT_EQ(client->send(bytes_of("p4ssphrase")), -EPROTO);
 }
 
 TEST_F(TlsSessionTest, RefusesToSendBeforeTheHandshake) {
