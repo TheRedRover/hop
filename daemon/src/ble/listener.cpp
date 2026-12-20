@@ -51,7 +51,7 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, const security::Devi
     }
 
     std::unique_ptr<Listener> listener(new Listener(event, key, handler));
-    error = watch_socket(event, &listener->m_listening, fd,
+    error = watch_socket(event, listener->m_listening.put(), fd,
                          event::io_handler<&Listener::on_incoming>, listener.get());
     if (error < 0) {
         return nullptr;
@@ -63,10 +63,6 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, const security::Devi
 Listener::Listener(sd_event* event, const security::DeviceKey& key,
                    provisioning::RequestHandler& handler)
     : m_event(event), m_key(key), m_handler(handler) {}
-
-Listener::~Listener() {
-    sd_event_source_disable_unref(m_listening);
-}
 
 void Listener::on_incoming(int fd) {
     kernel::sockaddr_l2 peer{};

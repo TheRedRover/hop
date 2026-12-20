@@ -126,13 +126,6 @@ std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* ev
 NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts)
     : m_bus(bus), m_event(event), m_device(std::move(device)), m_timeouts(timeouts) {}
 
-NetworkManager::~NetworkManager() {
-    sd_bus_slot_unref(m_call);
-    sd_bus_slot_unref(m_state_match);
-    sd_event_source_disable_unref(m_timer);
-    sd_event_source_disable_unref(m_secrets_timer);
-}
-
 bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
                                  Completion completion) {
     sd_bus_message* call = nullptr;
@@ -152,18 +145,18 @@ bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredent
     // Subscribe before the request: the bus delivers both in order, so no state change is missed.
     if (result >= 0) {
         result = sd_bus_match_signal_async(
-            m_bus, &m_state_match, SERVICE.data(), m_device.c_str(), DEVICE_INTERFACE.data(),
+            m_bus, m_state_match.put(), SERVICE.data(), m_device.c_str(), DEVICE_INTERFACE.data(),
             "StateChanged", event::bus_handler<&NetworkManager::on_device_state>, nullptr, this);
     }
 
     if (result >= 0) {
         result =
-            sd_bus_call_async(m_bus, &m_call, call,
+            sd_bus_call_async(m_bus, m_call.put(), call,
                               event::bus_handler<&NetworkManager::on_activation_started>, this, 0);
     }
 
     if (result >= 0) {
-        result = sd_event_add_time_relative(m_event, &m_timer, CLOCK_MONOTONIC,
+        result = sd_event_add_time_relative(m_event, m_timer.put(), CLOCK_MONOTONIC,
                                             m_timeouts.connection.count(), 0,
                                             event::time_handler<&NetworkManager::on_timeout>, this);
     }
@@ -173,9 +166,9 @@ bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredent
 
     if (result < 0) {
         log::failure("Cannot request the Wi-Fi connection: ", result);
-        m_call = sd_bus_slot_unref(m_call);
-        m_state_match = sd_bus_slot_unref(m_state_match);
-        m_timer = sd_event_source_disable_unref(m_timer);
+        m_call.reset();
+        m_state_match.reset();
+        m_timer.reset();
         return false;
     }
 
@@ -190,7 +183,7 @@ bool NetworkManager::find_outcome_async(ActivationId activation, Completion comp
     uuid_unparse_lower(activation.profile_uuid.data(), uuid.data());
 
     const int result = sd_bus_call_method_async(
-        m_bus, &m_call, SERVICE.data(), SETTINGS_PATH.data(), SETTINGS_INTERFACE.data(),
+        m_bus, m_call.put(), SERVICE.data(), SETTINGS_PATH.data(), SETTINGS_INTERFACE.data(),
         "GetConnectionByUuid", event::bus_handler<&NetworkManager::on_profile_found>, this, "s",
         uuid.data());
     if (result < 0) {
@@ -205,7 +198,7 @@ bool NetworkManager::find_outcome_async(ActivationId activation, Completion comp
 }
 
 void NetworkManager::on_profile_found(sd_bus_message* reply) {
-    m_call = sd_bus_slot_unref(m_call);
+    m_call.reset();
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         if (sd_bus_error_has_name(error, INVALID_CONNECTION_ERROR.data())) {
@@ -236,7 +229,7 @@ void NetworkManager::check_device(sd_bus_message* reply) {
 
     // The reads below block, which is acceptable once at startup and keeps the logic linear.
     // Subscribe before reading the state, so no later change is missed.
-    result = sd_bus_match_signal(m_bus, &m_state_match, SERVICE.data(), m_device.c_str(),
+    result = sd_bus_match_signal(m_bus, m_state_match.put(), SERVICE.data(), m_device.c_str(),
                                  DEVICE_INTERFACE.data(), "StateChanged",
                                  event::bus_handler<&NetworkManager::on_device_state>, this);
 
@@ -279,7 +272,7 @@ void NetworkManager::check_device(sd_bus_message* reply) {
     } else {
         // Still connecting: wait for the outcome as start_async() does.
         log::message(LOG_INFO, "Waiting for the interrupted Wi-Fi connection");
-        result = sd_event_add_time_relative(m_event, &m_timer, CLOCK_MONOTONIC,
+        result = sd_event_add_time_relative(m_event, m_timer.put(), CLOCK_MONOTONIC,
                                             m_timeouts.connection.count(), 0,
                                             event::time_handler<&NetworkManager::on_timeout>, this);
         if (result >= 0 && state == nm::NM_DEVICE_STATE_NEED_AUTH) {
@@ -294,7 +287,7 @@ void NetworkManager::check_device(sd_bus_message* reply) {
 }
 
 void NetworkManager::report_lookup_failure() {
-    m_state_match = sd_bus_slot_unref(m_state_match);
+    m_state_match.reset();
     m_profile.clear();
     m_completion = nullptr;
 
@@ -304,7 +297,7 @@ void NetworkManager::report_lookup_failure() {
 }
 
 void NetworkManager::on_activation_started(sd_bus_message* reply) {
-    m_call = sd_bus_slot_unref(m_call);
+    m_call.reset();
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         log_error("NetworkManager rejected the Wi-Fi connection: ", error);
@@ -343,7 +336,7 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
     }
 
     // Any change ends a request for secrets; a new one starts its own grace period.
-    m_secrets_timer = sd_event_source_disable_unref(m_secrets_timer);
+    m_secrets_timer.reset();
 
     if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
         save_profile_async();
@@ -360,10 +353,10 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
 
 void NetworkManager::save_profile_async() {
     // Stop watching: the device is activated, only the write remains.
-    m_state_match = sd_bus_slot_unref(m_state_match);
+    m_state_match.reset();
 
     const int result = sd_bus_call_method_async(
-        m_bus, &m_call, SERVICE.data(), m_profile.c_str(), PROFILE_INTERFACE.data(), "Update2",
+        m_bus, m_call.put(), SERVICE.data(), m_profile.c_str(), PROFILE_INTERFACE.data(), "Update2",
         event::bus_handler<&NetworkManager::on_saved>, this, "a{sa{sv}}ua{sv}", 0,
         nm::NM_SETTINGS_UPDATE2_FLAG_TO_DISK, 0);
     if (result < 0) {
@@ -373,7 +366,7 @@ void NetworkManager::save_profile_async() {
 }
 
 void NetworkManager::on_saved(sd_bus_message* reply) {
-    m_call = sd_bus_slot_unref(m_call);
+    m_call.reset();
 
     // No result code describes a profile that works but cannot be kept; the configurator can
     // retry.
@@ -389,12 +382,12 @@ void NetworkManager::on_saved(sd_bus_message* reply) {
 
 int NetworkManager::start_secrets_timer() {
     return sd_event_add_time_relative(
-        m_event, &m_secrets_timer, CLOCK_MONOTONIC, m_timeouts.secrets_grace.count(), 0,
+        m_event, m_secrets_timer.put(), CLOCK_MONOTONIC, m_timeouts.secrets_grace.count(), 0,
         event::time_handler<&NetworkManager::on_secrets_timeout>, this);
 }
 
 void NetworkManager::on_secrets_timeout() {
-    m_secrets_timer = sd_event_source_disable_unref(m_secrets_timer);
+    m_secrets_timer.reset();
 
     // NetworkManager asks for the stored passphrase at the start of every connection and gets
     // it at once. A request that lasts means the access point rejected it, and without a secret
@@ -404,7 +397,7 @@ void NetworkManager::on_secrets_timeout() {
 }
 
 void NetworkManager::on_timeout() {
-    m_timer = sd_event_source_disable_unref(m_timer);
+    m_timer.reset();
     fail_async(ResultCode::Timeout);
 }
 
@@ -412,9 +405,9 @@ void NetworkManager::fail_async(ResultCode code) {
     log::message(LOG_NOTICE, "Wi-Fi connection failed: ", to_string(code));
 
     // Stop reacting to the device and the timers while the profile is deleted.
-    m_state_match = sd_bus_slot_unref(m_state_match);
-    m_timer = sd_event_source_disable_unref(m_timer);
-    m_secrets_timer = sd_event_source_disable_unref(m_secrets_timer);
+    m_state_match.reset();
+    m_timer.reset();
+    m_secrets_timer.reset();
     m_failure = code;
 
     if (m_profile.empty()) {
@@ -423,9 +416,9 @@ void NetworkManager::fail_async(ResultCode code) {
     }
 
     // Deleting the profile also disconnects it. The outcome is reported once it is gone.
-    m_call = sd_bus_slot_unref(m_call);
+    m_call.reset();
     const int result = sd_bus_call_method_async(
-        m_bus, &m_call, SERVICE.data(), m_profile.c_str(), PROFILE_INTERFACE.data(), "Delete",
+        m_bus, m_call.put(), SERVICE.data(), m_profile.c_str(), PROFILE_INTERFACE.data(), "Delete",
         event::bus_handler<&NetworkManager::on_deleted>, this, "");
     if (result < 0) {
         log::failure("Cannot delete the Wi-Fi profile: ", result);
@@ -434,7 +427,7 @@ void NetworkManager::fail_async(ResultCode code) {
 }
 
 void NetworkManager::on_deleted(sd_bus_message* reply) {
-    m_call = sd_bus_slot_unref(m_call);
+    m_call.reset();
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         log_error("Cannot delete the Wi-Fi profile: ", error);
@@ -444,10 +437,10 @@ void NetworkManager::on_deleted(sd_bus_message* reply) {
 }
 
 void NetworkManager::release_and_report(std::optional<ResultCode> failure) {
-    m_call = sd_bus_slot_unref(m_call);
-    m_state_match = sd_bus_slot_unref(m_state_match);
-    m_timer = sd_event_source_disable_unref(m_timer);
-    m_secrets_timer = sd_event_source_disable_unref(m_secrets_timer);
+    m_call.reset();
+    m_state_match.reset();
+    m_timer.reset();
+    m_secrets_timer.reset();
     m_profile.clear();
     m_lookup_failed = nullptr;
 

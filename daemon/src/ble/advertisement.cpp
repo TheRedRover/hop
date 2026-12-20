@@ -108,7 +108,7 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
 
     std::unique_ptr<Advertisement> advertisement(new Advertisement(bus, std::move(local_name)));
 
-    error = sd_bus_add_object_vtable(bus, &advertisement->m_object, OBJECT_PATH.data(),
+    error = sd_bus_add_object_vtable(bus, advertisement->m_object.put(), OBJECT_PATH.data(),
                                      ADVERTISEMENT_INTERFACE.data(), VTABLE, advertisement.get());
     if (error < 0) {
         return nullptr;
@@ -120,14 +120,9 @@ std::unique_ptr<Advertisement> Advertisement::create(sd_bus* bus, std::string lo
 Advertisement::Advertisement(sd_bus* bus, std::string local_name)
     : m_bus(bus), m_local_name(std::move(local_name)) {}
 
-Advertisement::~Advertisement() {
-    sd_bus_slot_unref(m_pending);
-    sd_bus_slot_unref(m_object);
-}
-
 int Advertisement::register_async(Failure on_failure) {
     const int result = sd_bus_call_method_async(
-        m_bus, &m_pending, BLUEZ.data(), "/", "org.freedesktop.DBus.ObjectManager",
+        m_bus, m_pending.put(), BLUEZ.data(), "/", "org.freedesktop.DBus.ObjectManager",
         "GetManagedObjects", event::bus_handler<&Advertisement::on_adapters_listed>, this, "");
     if (result < 0) {
         return result;
@@ -138,7 +133,7 @@ int Advertisement::register_async(Failure on_failure) {
 }
 
 void Advertisement::on_adapters_listed(sd_bus_message* reply) {
-    m_pending = sd_bus_slot_unref(m_pending);
+    m_pending.reset();
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         m_on_failure(describe("Cannot list Bluetooth adapters: ", error));
@@ -158,7 +153,7 @@ void Advertisement::on_adapters_listed(sd_bus_message* reply) {
     }
 
     const int sent = sd_bus_call_method_async(
-        m_bus, &m_pending, BLUEZ.data(), adapter.c_str(), ADVERTISING_MANAGER_INTERFACE.data(),
+        m_bus, m_pending.put(), BLUEZ.data(), adapter.c_str(), ADVERTISING_MANAGER_INTERFACE.data(),
         "RegisterAdvertisement", event::bus_handler<&Advertisement::on_registered>, this, "oa{sv}",
         OBJECT_PATH.data(), 0);
     if (sent < 0) {
@@ -167,7 +162,7 @@ void Advertisement::on_adapters_listed(sd_bus_message* reply) {
 }
 
 void Advertisement::on_registered(sd_bus_message* reply) {
-    m_pending = sd_bus_slot_unref(m_pending);
+    m_pending.reset();
 
     if (const sd_bus_error* error = sd_bus_message_get_error(reply)) {
         m_on_failure(describe("BlueZ rejected the advertisement: ", error));

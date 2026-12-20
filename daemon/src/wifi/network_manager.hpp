@@ -1,6 +1,7 @@
 #ifndef HOP_DAEMON_SRC_WIFI_NETWORK_MANAGER_HPP
 #define HOP_DAEMON_SRC_WIFI_NETWORK_MANAGER_HPP
 
+#include "event/registration.hpp"
 #include "wifi/activation.hpp"
 #include <chrono>
 #include <memory>
@@ -38,7 +39,7 @@ class NetworkManager final : public Activation {
 
     NetworkManager(const NetworkManager&) = delete;
     NetworkManager& operator=(const NetworkManager&) = delete;
-    ~NetworkManager() override;
+    ~NetworkManager() override = default;
 
     [[nodiscard]]
     bool start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
@@ -104,11 +105,11 @@ class NetworkManager final : public Activation {
     std::string m_profile;
     /** The failure to report once the profile is deleted. */
     hop::provisioning::ResultCode m_failure = hop::provisioning::ResultCode::AssociationFailed;
-    sd_bus_slot* m_call = nullptr;
-    sd_bus_slot* m_state_match = nullptr;
-    sd_event_source* m_timer = nullptr;
+    event::BusSlot m_call;
+    event::BusSlot m_state_match;
+    event::Source m_timer;
     /** Runs while the device asks for secrets; see on_secrets_timeout(). */
-    sd_event_source* m_secrets_timer = nullptr;
+    event::Source m_secrets_timer;
 };
 
 } // namespace hop::daemon::wifi

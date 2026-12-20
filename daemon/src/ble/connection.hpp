@@ -1,6 +1,7 @@
 #ifndef HOP_DAEMON_SRC_BLE_CONNECTION_HPP
 #define HOP_DAEMON_SRC_BLE_CONNECTION_HPP
 
+#include "event/registration.hpp"
 #include "hop/security/device_key.hpp"
 #include "hop/security/tls_session.hpp"
 #include "hop/transport/packet_sink.hpp"
@@ -57,7 +58,7 @@ class Connection final : public provisioning::Session,
 
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
-    ~Connection() override;
+    ~Connection() override = default;
 
     /** Encode, encrypt and send a reply. Closes the connection if it cannot be sent. */
     void send(hop::provisioning::Reply reply) override;
@@ -103,9 +104,9 @@ class Connection final : public provisioning::Session,
     bool m_authenticated = false;
     ConnectionTimeouts m_timeouts;
     /** Owns the socket, or is null once the connection is closed. */
-    sd_event_source* m_source = nullptr;
+    event::Source m_source;
     /** Runs the handshake timeout, then the idle timeout. Null once the connection is closed. */
-    sd_event_source* m_timer = nullptr;
+    event::Source m_timer;
     /** One byte longer than the MTU, so a longer packet shows up as an overflow. */
     std::vector<std::uint8_t> m_buffer;
     std::size_t m_send_mtu;

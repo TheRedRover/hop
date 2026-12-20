@@ -1,6 +1,7 @@
 #ifndef HOP_DAEMON_SRC_BLE_ADVERTISEMENT_HPP
 #define HOP_DAEMON_SRC_BLE_ADVERTISEMENT_HPP
 
+#include "event/registration.hpp"
 #include <functional>
 #include <memory>
 #include <string>
@@ -34,7 +35,7 @@ class Advertisement {
 
     Advertisement(const Advertisement&) = delete;
     Advertisement& operator=(const Advertisement&) = delete;
-    ~Advertisement();
+    ~Advertisement() = default;
 
     /**
      * Ask BlueZ for an adapter that can advertise and register with it. The lookup and the
@@ -65,9 +66,9 @@ class Advertisement {
     std::string m_local_name;
     Failure m_on_failure;
     /** Keeps the object exported. */
-    sd_bus_slot* m_object = nullptr;
+    event::BusSlot m_object;
     /** Keeps the handler of the pending BlueZ call. Released with this object. */
-    sd_bus_slot* m_pending = nullptr;
+    event::BusSlot m_pending;
 };
 
 } // namespace hop::daemon::ble

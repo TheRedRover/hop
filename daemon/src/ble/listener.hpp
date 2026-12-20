@@ -2,6 +2,7 @@
 #define HOP_DAEMON_SRC_BLE_LISTENER_HPP
 
 #include "ble/connection.hpp"
+#include "event/registration.hpp"
 #include "hop/security/device_key.hpp"
 #include "provisioning/request_handler.hpp"
 #include <cstdint>
@@ -36,7 +37,7 @@ class Listener {
 
     Listener(const Listener&) = delete;
     Listener& operator=(const Listener&) = delete;
-    ~Listener();
+    ~Listener() = default;
 
   private:
     Listener(sd_event* event, const security::DeviceKey& key,
@@ -49,7 +50,7 @@ class Listener {
     const security::DeviceKey& m_key;
     provisioning::RequestHandler& m_handler;
     /** Owns the listening socket. */
-    sd_event_source* m_listening = nullptr;
+    event::Source m_listening;
     /** The latest connection. It may already be closed; the next accepted one replaces it. */
     std::shared_ptr<Connection> m_connection;
 };

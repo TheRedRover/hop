@@ -19,7 +19,7 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::siz
                                                ConnectionTimeouts timeouts) {
     std::shared_ptr<Connection> connection(
         new Connection(handler, receive_mtu, send_mtu, timeouts));
-    error = watch_socket(event, &connection->m_source, fd,
+    error = watch_socket(event, connection->m_source.put(), fd,
                          event::io_handler<&Connection::on_readable>, connection.get());
     if (error < 0) {
         return nullptr;
@@ -27,7 +27,7 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::siz
 
     // A configurator that never finishes the handshake would block every other one.
     error = sd_event_add_time_relative(
-        event, &connection->m_timer, CLOCK_MONOTONIC, timeouts.handshake.count(), 0,
+        event, connection->m_timer.put(), CLOCK_MONOTONIC, timeouts.handshake.count(), 0,
         event::time_handler<&Connection::on_timeout>, connection.get());
     if (error < 0) {
         return nullptr;
@@ -46,10 +46,6 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::siz
 Connection::Connection(provisioning::RequestHandler& handler, std::size_t receive_mtu,
                        std::size_t send_mtu, ConnectionTimeouts timeouts)
     : m_handler(handler), m_timeouts(timeouts), m_buffer(receive_mtu + 1), m_send_mtu(send_mtu) {}
-
-Connection::~Connection() {
-    close();
-}
 
 void Connection::send(hop::provisioning::Reply reply) {
     if (!m_source || !m_authenticated) {
@@ -76,7 +72,7 @@ void Connection::send(hop::provisioning::Reply reply) {
 }
 
 bool Connection::is_open() const noexcept {
-    return m_source != nullptr;
+    return m_source.get() != nullptr;
 }
 
 void Connection::on_readable(int fd) {
@@ -169,7 +165,7 @@ int Connection::send_packet(std::span<const std::uint8_t> packet) {
     }
 
     // Packets are small, so a full send queue means the peer stopped reading.
-    const int fd = sd_event_source_get_io_fd(m_source);
+    const int fd = sd_event_source_get_io_fd(m_source.get());
     const auto length = static_cast<ssize_t>(packet.size());
     if (::send(fd, packet.data(), packet.size(), MSG_DONTWAIT | MSG_NOSIGNAL) != length) {
         const int error = -errno;
@@ -192,7 +188,7 @@ void Connection::restart_idle_timer() {
         return;
     }
 
-    const int result = sd_event_source_set_time_relative(m_timer, m_timeouts.idle.count());
+    const int result = sd_event_source_set_time_relative(m_timer.get(), m_timeouts.idle.count());
     if (result < 0) {
         log::failure("Closed the connection: cannot restart the idle timer: ", result);
         close();
@@ -231,8 +227,8 @@ void Connection::dispatch(hop::provisioning::Message message) {
 }
 
 void Connection::close() {
-    m_source = sd_event_source_disable_unref(m_source);
-    m_timer = sd_event_source_disable_unref(m_timer);
+    m_source.reset();
+    m_timer.reset();
 }
 
 } // namespace hop::daemon::ble
