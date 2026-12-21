@@ -32,14 +32,13 @@ using nm::SETTINGS_PATH;
 
 /** Return true for an in-memory profile with the hopd owner mark. Log and skip on errors. */
 bool is_stale_candidate(sd_bus* bus, const std::string& path) {
-    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
+    dbus::Error unsaved_error;
     int unsaved = 0;
     int result =
         sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
-                                    "Unsaved", &bus_error, 'b', &unsaved);
+                                    "Unsaved", unsaved_error.get(), 'b', &unsaved);
     if (result < 0) {
-        log_error("Cannot check whether a Wi-Fi profile is saved: ", &bus_error);
-        sd_bus_error_free(&bus_error);
+        log_error("Cannot check whether a Wi-Fi profile is saved: ", unsaved_error.get());
         return false;
     }
 
@@ -47,17 +46,16 @@ bool is_stale_candidate(sd_bus* bus, const std::string& path) {
         return false;
     }
 
-    sd_bus_message* reply = nullptr;
+    dbus::Error settings_error;
+    dbus::Message reply;
     result = sd_bus_call_method(bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
-                                "GetSettings", &bus_error, &reply, "");
+                                "GetSettings", settings_error.get(), reply.put(), "");
     if (result < 0) {
-        log_error("Cannot read Wi-Fi profile settings: ", &bus_error);
-        sd_bus_error_free(&bus_error);
+        log_error("Cannot read Wi-Fi profile settings: ", settings_error.get());
         return false;
     }
 
-    result = has_owner_mark(reply);
-    sd_bus_message_unref(reply);
+    result = has_owner_mark(reply.get());
     if (result < 0) {
         log::failure("Cannot read Wi-Fi profile settings: ", result);
         return false;
@@ -70,34 +68,31 @@ bool is_stale_candidate(sd_bus* bus, const std::string& path) {
 
 std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* event, int& error,
                                                        Timeouts timeouts) {
-    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
-    sd_bus_message* reply = nullptr;
-
+    dbus::Error list_error;
+    dbus::Message reply;
     error = sd_bus_call_method(bus, SERVICE.data(), MANAGER_PATH.data(), MANAGER_INTERFACE.data(),
-                               "GetDevices", &bus_error, &reply, "");
+                               "GetDevices", list_error.get(), reply.put(), "");
     if (error < 0) {
-        log_error("Cannot list network devices: ", &bus_error);
-        sd_bus_error_free(&bus_error);
+        log_error("Cannot list network devices: ", list_error.get());
         return nullptr;
     }
 
     std::vector<std::string> paths;
-    error = read_paths(reply, paths);
-    sd_bus_message_unref(reply);
+    error = read_paths(reply.get(), paths);
     if (error < 0) {
         return nullptr;
     }
 
     std::string device;
     for (const std::string& path : paths) {
+        dbus::Error type_error;
         std::uint32_t type = 0;
         const int result =
             sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), DEVICE_INTERFACE.data(),
-                                        "DeviceType", &bus_error, 'u', &type);
+                                        "DeviceType", type_error.get(), 'u', &type);
         if (result < 0) {
             // Skipping an unknown device could make two Wi-Fi adapters look like one.
-            log_error("Cannot read DeviceType for " + path + ": ", &bus_error);
-            sd_bus_error_free(&bus_error);
+            log_error("Cannot read DeviceType for " + path + ": ", type_error.get());
             error = result;
             return nullptr;
         }
@@ -129,20 +124,18 @@ NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device,
     : m_bus(bus), m_event(event), m_device(std::move(device)), m_timeouts(timeouts) {}
 
 int NetworkManager::delete_stale_candidates() {
-    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
-    sd_bus_message* reply = nullptr;
+    dbus::Error list_error;
+    dbus::Message reply;
     int result =
         sd_bus_call_method(m_bus, SERVICE.data(), SETTINGS_PATH.data(), SETTINGS_INTERFACE.data(),
-                           "ListConnections", &bus_error, &reply, "");
+                           "ListConnections", list_error.get(), reply.put(), "");
     if (result < 0) {
-        log_error("Cannot list Wi-Fi profiles: ", &bus_error);
-        sd_bus_error_free(&bus_error);
+        log_error("Cannot list Wi-Fi profiles: ", list_error.get());
         return result;
     }
 
     std::vector<std::string> paths;
-    result = read_paths(reply, paths);
-    sd_bus_message_unref(reply);
+    result = read_paths(reply.get(), paths);
     if (result < 0) {
         return result;
     }
@@ -152,11 +145,11 @@ int NetworkManager::delete_stale_candidates() {
             continue;
         }
 
+        dbus::Error delete_error;
         result = sd_bus_call_method(m_bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
-                                    "Delete", &bus_error, nullptr, "");
+                                    "Delete", delete_error.get(), nullptr, "");
         if (result < 0) {
-            log_error("Cannot delete a stale Wi-Fi candidate: ", &bus_error);
-            sd_bus_error_free(&bus_error);
+            log_error("Cannot delete a stale Wi-Fi candidate: ", delete_error.get());
             continue;
         }
 
@@ -182,18 +175,19 @@ bool NetworkManager::start_with_uuid_async(ConnectionUuid uuid,
 
     m_operation.emplace();
 
-    sd_bus_message* call = nullptr;
+    // The call carries the passphrase. Its buffer is wiped when the last reference is released.
+    dbus::Message call;
     int result =
-        sd_bus_message_new_method_call(m_bus, &call, SERVICE.data(), MANAGER_PATH.data(),
+        sd_bus_message_new_method_call(m_bus, call.put(), SERVICE.data(), MANAGER_PATH.data(),
                                        MANAGER_INTERFACE.data(), "AddAndActivateConnection2");
     if (result >= 0) {
-        result = append_profile_settings(call, credentials, uuid);
+        result = append_profile_settings(call.get(), credentials, uuid);
     }
 
     // "/" lets NetworkManager choose the access point. The profile stays in memory until it works.
     if (result >= 0) {
-        result = sd_bus_message_append(call, "ooa{sv}", m_device.c_str(), "/", 1, "persist", "s",
-                                       "memory");
+        result = sd_bus_message_append(call.get(), "ooa{sv}", m_device.c_str(), "/", 1, "persist",
+                                       "s", "memory");
     }
 
     // Queue the signal match first so it is in place when activation starts.
@@ -206,7 +200,7 @@ bool NetworkManager::start_with_uuid_async(ConnectionUuid uuid,
 
     if (result >= 0) {
         result =
-            sd_bus_call_async(m_bus, m_operation->pending_call.put(), call,
+            sd_bus_call_async(m_bus, m_operation->pending_call.put(), call.get(),
                               event::bus_handler<&NetworkManager::on_activation_started>, this, 0);
     }
 
@@ -215,9 +209,6 @@ bool NetworkManager::start_with_uuid_async(ConnectionUuid uuid,
                                             m_timeouts.connection.count(), 0,
                                             event::time_handler<&NetworkManager::on_timeout>, this);
     }
-
-    // The sensitive message buffer is wiped when its last reference is released.
-    sd_bus_message_unref(call);
 
     if (result < 0) {
         log::failure("Cannot request the Wi-Fi connection: ", result);
