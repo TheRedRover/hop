@@ -26,7 +26,6 @@ add_library(hop_daemon STATIC
     daemon/src/provisioning/describe.cpp
     daemon/src/provisioning/state_machine.cpp
     daemon/src/wifi/failure_reason.cpp
-    daemon/src/wifi/connection_properties.cpp
     daemon/src/wifi/network_manager.cpp
     daemon/src/wifi/profile_settings.cpp
 )

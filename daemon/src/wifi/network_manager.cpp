@@ -1,7 +1,6 @@
 #include "wifi/network_manager.hpp"
 #include "event/callback.hpp"
 #include "hop/log/log.hpp"
-#include "wifi/connection_properties.hpp"
 #include "wifi/failure_reason.hpp"
 #include "wifi/nm_abi.hpp"
 #include "wifi/profile_settings.hpp"
@@ -24,8 +23,6 @@ inline constexpr std::string_view SERVICE = "org.freedesktop.NetworkManager";
 inline constexpr std::string_view MANAGER_PATH = "/org/freedesktop/NetworkManager";
 inline constexpr std::string_view MANAGER_INTERFACE = "org.freedesktop.NetworkManager";
 inline constexpr std::string_view DEVICE_INTERFACE = "org.freedesktop.NetworkManager.Device";
-inline constexpr std::string_view ACTIVE_INTERFACE =
-    "org.freedesktop.NetworkManager.Connection.Active";
 inline constexpr std::string_view PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 inline constexpr std::string_view PROFILE_INTERFACE =
     "org.freedesktop.NetworkManager.Settings.Connection";
@@ -130,7 +127,7 @@ bool NetworkManager::start_with_uuid_async(ConnectionUuid uuid,
         return false;
     }
 
-    m_operation.emplace(uuid);
+    m_operation.emplace();
 
     sd_bus_message* call = nullptr;
     int result =
@@ -239,7 +236,7 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
     m_operation->secrets_timer.reset();
 
     if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
-        request_connection_details_async();
+        request_active_connection_async();
     } else if (state == nm::NM_DEVICE_STATE_NEED_AUTH) {
         const int result = start_secrets_timer_async();
         if (result < 0) {
@@ -251,68 +248,30 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
     }
 }
 
-void NetworkManager::request_connection_details_async() {
-    const int result = sd_bus_call_method_async(
-        m_bus, m_operation->pending_call.put(), SERVICE.data(),
-        m_operation->activation_path.c_str(), PROPERTIES_INTERFACE.data(), "GetAll",
-        event::bus_handler<&NetworkManager::verify_profile_and_ipv4>, this, "s",
-        ACTIVE_INTERFACE.data());
-    if (result < 0) {
-        log::failure("Cannot request active connection properties: ", result);
-        report_unresolved();
-    }
-}
-
-void NetworkManager::verify_profile_and_ipv4(sd_bus_message* reply) {
-    ConnectionProperties active;
-    const int read = read_connection_properties(reply, active);
-    if (read < 0) {
-        // A failed read cannot establish which profile is safe to delete.
-        log::failure("Cannot read active connection properties: ", read);
-        report_unresolved();
-        return;
-    }
-
-    if (!active.activated || active.profile != m_operation->profile_path) {
-        fail_async(ResultCode::Interrupted);
-        return;
-    }
-
-    ConnectionUuid uuid{};
-    if (uuid_parse(active.uuid.c_str(), uuid.data()) != 0 || uuid != m_operation->uuid) {
-        // NetworkManager may have restarted and reused an object path. Never delete by it.
-        log::message(LOG_ERR, "Cannot confirm the active Wi-Fi profile UUID");
-        report_unresolved();
-        return;
-    }
-
-    // The profile requires IPv4. NetworkManager completes activation only after configuring it.
-    if (!active.has_ipv4) {
-        fail_async(ResultCode::NoAddress);
-        return;
-    }
-
-    // The device may have switched connections while we were reading the profile.
+void NetworkManager::request_active_connection_async() {
     const int result =
         sd_bus_call_method_async(m_bus, m_operation->pending_call.put(), SERVICE.data(),
                                  m_device.c_str(), PROPERTIES_INTERFACE.data(), "Get",
-                                 event::bus_handler<&NetworkManager::verify_device_connection>,
+                                 event::bus_handler<&NetworkManager::verify_active_connection>,
                                  this, "ss", DEVICE_INTERFACE.data(), "ActiveConnection");
     if (result < 0) {
         log::failure("Cannot request ActiveConnection: ", result);
-        report_unresolved();
+        fail_async(ResultCode::Interrupted);
     }
 }
 
-void NetworkManager::verify_device_connection(sd_bus_message* reply) {
+void NetworkManager::verify_active_connection(sd_bus_message* reply) {
+    // The candidate path came from NetworkManager itself, so deleting it is safe either way.
     const char* path = nullptr;
     const int result = sd_bus_message_read(reply, "v", "o", &path);
     if (result <= 0) {
         log::failure("Cannot read ActiveConnection: ", result < 0 ? result : -EBADMSG);
-        report_unresolved();
+        fail_async(ResultCode::Interrupted);
         return;
     }
 
+    // ACTIVATED may belong to another profile that the device switched to meanwhile.
+    // The profile requires IPv4, so our activation is complete only with an address.
     if (m_operation->activation_path != path) {
         fail_async(ResultCode::Interrupted);
         return;

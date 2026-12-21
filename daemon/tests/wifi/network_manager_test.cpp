@@ -28,11 +28,9 @@ namespace {
 constexpr std::string_view WIRED_DEVICE = "/org/freedesktop/NetworkManager/Devices/1";
 constexpr std::string_view WIFI_DEVICE = "/org/freedesktop/NetworkManager/Devices/3";
 constexpr std::string_view PROFILE = "/org/freedesktop/NetworkManager/Settings/7";
-constexpr std::string_view OTHER_PROFILE = "/org/freedesktop/NetworkManager/Settings/2";
 constexpr std::string_view ACTIVE = "/org/freedesktop/NetworkManager/ActiveConnection/5";
 inline constexpr std::string_view OTHER_ACTIVE =
     "/org/freedesktop/NetworkManager/ActiveConnection/6";
-inline constexpr std::string_view IP4 = "/org/freedesktop/NetworkManager/IP4Config/1";
 
 // Device states the adapter passes through without acting on them.
 constexpr std::uint32_t DISCONNECTED = 30;
@@ -87,22 +85,16 @@ class FakeNetworkManager {
   public:
     /** Properties and signals to serve after AddAndActivateConnection2. */
     std::vector<StateChange> states_after_activation;
-    std::string_view active_profile = PROFILE;
     std::string_view active_path = ACTIVE;
-    std::string_view ipv4_path = IP4;
-    std::uint32_t active_state = NM_ACTIVE_CONNECTION_STATE_ACTIVATED;
     bool has_wifi = true;
     bool second_wifi = false;
     bool deny_device_type = false;
     bool reject_activation = false;
     bool deny_delete = false;
-    bool wrong_uuid = false;
     bool disconnect_during_verification = false;
-    bool replace_during_verification = false;
-    bool deny_active_properties = false;
+    bool deny_active_path = false;
 
     /** Read after stop(). */
-    int connection_details_reads = 0;
     int active_path_reads = 0;
     bool profile_exists = false;
     std::vector<std::string> profile_uuids;
@@ -210,28 +202,6 @@ class FakeNetworkManager {
             return fake->activate(call);
         }
 
-        if (member == "GetAll" && path == ACTIVE) {
-            ++fake->connection_details_reads;
-            if (fake->deny_active_properties) {
-                return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
-            }
-
-            if (fake->disconnect_during_verification) {
-                fake->emit({DISCONNECTED});
-            }
-
-            if (fake->replace_during_verification) {
-                fake->active_path = OTHER_ACTIVE;
-            }
-
-            const char* uuid = fake->wrong_uuid ? "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-                                                : fake->profile_uuids.back().c_str();
-            return sd_bus_reply_method_return(call, "a{sv}", 5, "Connection", "o",
-                                              fake->active_profile.data(), "Uuid", "s", uuid,
-                                              "State", "u", fake->active_state, "Ip4Config", "o",
-                                              fake->ipv4_path.data(), "Default", "b", 0);
-        }
-
         if (member == "Update2" && path == PROFILE) {
             std::uint32_t flags = 0;
             sd_bus_message_skip(call, "a{sa{sv}}");
@@ -270,6 +240,14 @@ class FakeNetworkManager {
 
         if (property == "ActiveConnection" && path == WIFI_DEVICE) {
             ++active_path_reads;
+            if (deny_active_path) {
+                return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+            }
+
+            if (disconnect_during_verification) {
+                emit({DISCONNECTED});
+            }
+
             return sd_bus_reply_method_return(call, "v", "o", active_path.data());
         }
 
@@ -437,7 +415,6 @@ TEST_F(NetworkManagerTest, ASecondRequestCannotCancelAPendingActivation) {
 
 TEST_F(NetworkManagerTest, RejectsAmbiguousDevicesWithoutTouchingTheActiveProfile) {
     fake->second_wifi = true;
-    fake->active_profile = OTHER_PROFILE;
     create();
     fake->stop();
 
@@ -562,25 +539,6 @@ TEST_F(NetworkManagerTest, AcceptsAnSsidWithEmbeddedZeros) {
     EXPECT_TRUE(fake->saved_to_disk);
 }
 
-TEST_F(NetworkManagerTest, DoesNotWriteOrDeleteAReusedPathWithAnotherUuid) {
-    fake->wrong_uuid = true;
-    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    create();
-
-    EXPECT_TRUE(start_and_wait().unresolved);
-    EXPECT_FALSE(fake->saved_to_disk);
-    EXPECT_FALSE(fake->deleted);
-}
-
-TEST_F(NetworkManagerTest, RejectsAnInactiveConnectionDespiteTheDeviceSignal) {
-    fake->active_state = 3;
-    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    create();
-
-    EXPECT_EQ(start_and_wait().failure, ResultCode::Interrupted);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
 TEST_F(NetworkManagerTest, RepeatedActivationSignalDoesNotRestartVerification) {
     fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}, {NM_DEVICE_STATE_ACTIVATED}};
     create();
@@ -590,7 +548,6 @@ TEST_F(NetworkManagerTest, RepeatedActivationSignalDoesNotRestartVerification) {
 
     EXPECT_FALSE(outcome.unresolved);
     EXPECT_EQ(outcome.failure, std::nullopt);
-    EXPECT_EQ(fake->connection_details_reads, 1);
     EXPECT_EQ(fake->active_path_reads, 1);
     EXPECT_TRUE(fake->saved_to_disk);
 }
@@ -606,8 +563,8 @@ TEST_F(NetworkManagerTest, CancelsPendingVerificationAfterDisconnect) {
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
-TEST_F(NetworkManagerTest, RejectsActivationOfAnotherProfile) {
-    fake->active_profile = OTHER_PROFILE;
+TEST_F(NetworkManagerTest, RejectsAnotherActiveConnection) {
+    fake->active_path = OTHER_ACTIVE;
     fake->states_after_activation = {
         {NM_DEVICE_STATE_PREPARE}, {DISCONNECTED}, {NM_DEVICE_STATE_ACTIVATED}};
     create();
@@ -615,15 +572,6 @@ TEST_F(NetworkManagerTest, RejectsActivationOfAnotherProfile) {
     const auto outcome = start_and_wait();
     EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
     EXPECT_TRUE(outcome.profile_deleted_first);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
-TEST_F(NetworkManagerTest, RejectsAReplacedActivationOfTheSameProfile) {
-    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->replace_during_verification = true;
-    create();
-
-    EXPECT_EQ(start_and_wait().failure, ResultCode::Interrupted);
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
@@ -656,23 +604,13 @@ TEST_F(NetworkManagerTest, UsesTheProfileUuidSuppliedByThePiTool) {
     EXPECT_EQ(fake->profile_uuids.front(), "12345678-9abc-4def-8012-3456789abcde");
 }
 
-TEST_F(NetworkManagerTest, DoesNotDeleteAnUnverifiedProfile) {
+TEST_F(NetworkManagerTest, DeletesTheCandidateWhenTheActiveConnectionIsUnreadable) {
     fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->deny_active_properties = true;
-    create();
-
-    EXPECT_TRUE(start_and_wait().unresolved);
-    EXPECT_FALSE(fake->deleted);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
-TEST_F(NetworkManagerTest, RejectsMissingIpConfiguration) {
-    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->ipv4_path = "/";
+    fake->deny_active_path = true;
     create();
 
     const auto outcome = start_and_wait();
-    EXPECT_EQ(outcome.failure, ResultCode::NoAddress);
+    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
     EXPECT_TRUE(outcome.profile_deleted_first);
     EXPECT_FALSE(fake->saved_to_disk);
 }

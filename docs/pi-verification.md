@@ -48,10 +48,9 @@ attempt ID for each retry. Leave acknowledgement until the last check.
 - [ ] **IPv4 required.** Disable DHCPv4 on an isolated test AP with no cached
       lease. Try with IPv6 available as well. Expect no success, even with
       only a link-local address. Expect `NoAddress` or `Timeout` and removal
-      of the candidate. Restore DHCPv4 and retry. The daemon now relies on
+      of the candidate. Restore DHCPv4 and retry. The daemon relies only on
       [ipv4.may-fail](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/settings-ipv4.html)
-      and the active connection's
-      [Ip4Config](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/gdbus-org.freedesktop.NetworkManager.Connection.Active.html).
+      being false, so `ACTIVATED` implies an IPv4 address.
       Any success without the expected IPv4 address blocks the demo.
 - [ ] **Connection changes.** Switch to the fallback profile or disconnect
       while connecting. Repeat just after `ACTIVATED`, during verification.

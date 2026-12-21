@@ -71,14 +71,11 @@ class NetworkManager final : public Activation {
     /** Track password requests and start asynchronous verification or deletion as needed. */
     void on_device_state(sd_bus_message* signal);
 
-    /** Request connection details asynchronously for verify_profile_and_ipv4(). */
-    void request_connection_details_async();
+    /** Ask asynchronously which activation the device is using now. */
+    void request_active_connection_async();
 
-    /** Check the profile and IPv4, then asynchronously query the device's active connection. */
-    void verify_profile_and_ipv4(sd_bus_message* reply);
-
-    /** Start an asynchronous save only if the device still uses this activation. */
-    void verify_device_connection(sd_bus_message* reply);
+    /** Save the profile only if the device still uses this activation, otherwise delete it. */
+    void verify_active_connection(sd_bus_message* reply);
 
     /** Request an asynchronous save to disk and handle Update2 in on_profile_saved(). */
     void save_profile_async();
@@ -115,13 +112,9 @@ class NetworkManager final : public Activation {
 
     /** Per-attempt data and registrations released before the terminal callback. */
     struct Operation {
-        /** Retain the expected profile identity while the connection is in flight. */
-        explicit Operation(ConnectionUuid profile_uuid) : uuid(profile_uuid) {}
-
         Callbacks callbacks;
         std::string profile_path;
         std::string activation_path;
-        ConnectionUuid uuid;
         std::optional<hop::provisioning::ResultCode> failure;
         event::BusSlot pending_call;
         event::BusSlot state_match;
