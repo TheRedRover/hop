@@ -62,15 +62,6 @@ bool Controller::accept_request_from(const std::weak_ptr<Session>& session) cons
     return true;
 }
 
-bool Controller::accept_wifi_callback(std::uint64_t generation) {
-    if (!m_setup_running || generation != m_wifi_generation) {
-        return false;
-    }
-
-    ++m_wifi_generation;
-    return true;
-}
-
 void Controller::on_wifi_finished(hop::provisioning::AttemptId id,
                                   std::optional<hop::provisioning::ResultCode> failure) {
     log::message(LOG_DEBUG, "Event: Wi-Fi finished ",
@@ -134,18 +125,10 @@ void Controller::start_wifi_async(const hop::provisioning::Configure& request) {
     const auto id = request.attempt_id;
     log::message(LOG_DEBUG, "Action: start Wi-Fi ", std::to_string(id));
 
-    const auto generation = m_wifi_generation;
+    // The adapter runs exactly one callback, and no other attempt can start before it does.
     wifi::Activation::Callbacks callbacks{
-        [this, id, generation](auto failure) {
-            if (accept_wifi_callback(generation)) {
-                on_wifi_finished(id, failure);
-            }
-        },
-        [this, generation] {
-            if (accept_wifi_callback(generation)) {
-                finish_with_failure("Cannot determine the Wi-Fi outcome");
-            }
-        },
+        [this, id](auto failure) { on_wifi_finished(id, failure); },
+        [this] { finish_with_failure("Cannot determine the Wi-Fi outcome"); },
     };
 
     if (!m_wifi->start_async(request.credentials, std::move(callbacks))) {

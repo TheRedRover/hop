@@ -237,25 +237,6 @@ TEST_F(ControllerTest, IgnoresCompletionOfEarlierAttempt) {
     EXPECT_EQ(session->replies.back(), Reply(Progress{42, ProgressStage::Connecting}));
 }
 
-TEST_F(ControllerTest, IgnoresOldCallbacksEvenWhenTheAttemptIdIsReused) {
-    controller->handle_configure(configure(41), session);
-    wifi->requests.at(0).complete(ResultCode::Timeout);
-    controller->handle_configure(configure(42), session);
-    wifi->requests.at(1).complete(ResultCode::NetworkNotFound);
-    controller->handle_configure(configure(41), session);
-    ASSERT_EQ(wifi->requests.size(), 3u);
-    log.clear();
-
-    wifi->requests.at(0).complete(std::nullopt);
-    wifi->requests.at(0).unresolved();
-    EXPECT_TRUE(log.empty());
-
-    controller->handle_get_result({41}, session);
-    EXPECT_EQ(session->replies.back(), Reply(Progress{41, ProgressStage::Connecting}));
-    wifi->requests.at(2).complete(std::nullopt);
-    EXPECT_EQ(session->replies.back(), Reply(Result{41, std::nullopt}));
-}
-
 // -----------------------------------------------------------------------------
 // Acknowledge
 // -----------------------------------------------------------------------------

@@ -6,7 +6,6 @@
 #include "provisioning/session.hpp"
 #include "provisioning/state_machine.hpp"
 #include "wifi/activation.hpp"
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -39,10 +38,6 @@ class Controller final : public RequestHandler {
     [[nodiscard]]
     bool accept_request_from(const std::weak_ptr<Session>& session) const;
 
-    /** Return true for the first callback of the current attempt while setup is running. */
-    [[nodiscard]]
-    bool accept_wifi_callback(std::uint64_t generation);
-
     /** Apply the Wi-Fi outcome even if the waiting session has disconnected. */
     void on_wifi_finished(hop::provisioning::AttemptId id,
                           std::optional<hop::provisioning::ResultCode> failure);
@@ -63,8 +58,6 @@ class Controller final : public RequestHandler {
     Service& m_service;
     StateMachine m_machine;
     bool m_setup_running = true;
-    /** A client can reuse an earlier attempt ID, so callbacks need a local sequence number. */
-    std::uint64_t m_wifi_generation = 0;
 
     /** The most recent session waiting for this attempt, without extending its lifetime. */
     std::weak_ptr<Session> m_waiter;
