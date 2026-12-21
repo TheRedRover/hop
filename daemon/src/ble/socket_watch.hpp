@@ -8,12 +8,16 @@ namespace hop::daemon::ble {
 /**
  * Watch a socket for input on the event loop and make the source own it.
  *
- * @param source Receives the source, which closes fd when it is released.
+ * @param event Borrowed loop that dispatches socket input asynchronously.
+ * @param source Receives the event source that owns the socket.
+ * @param fd Socket transferred to the event source.
+ * @param handler Called when input is ready.
+ * @param userdata Borrowed context passed to the handler.
  * @return 0 on success, or a negative errno value. fd is closed on failure too.
  */
 [[nodiscard]]
-int watch_socket(sd_event* event, sd_event_source** source, int fd, sd_event_io_handler_t handler,
-                 void* userdata);
+int watch_socket_async(sd_event* event, sd_event_source** source, int fd,
+                       sd_event_io_handler_t handler, void* userdata);
 
 } // namespace hop::daemon::ble
 

@@ -20,34 +20,32 @@ namespace hop::daemon::ble {
 struct ConnectionTimeouts {
     /** Longest time from accepting the connection to a finished handshake. */
     std::chrono::microseconds handshake = std::chrono::seconds(10);
-    /**
-     * Longest time without a packet in either direction once authenticated. It outlasts a Wi-Fi
-     * attempt, during which the configurator silently waits for the result.
-     */
+    /** Idle limit after authentication. The default allows time for the Wi-Fi attempt. */
     std::chrono::microseconds idle = std::chrono::seconds(90);
 };
 
 /**
- * One configurator connection on a packet socket, protected by TLS.
+ * One configurator session over a TLS-protected packet socket.
  *
- * The packets carry a TLS session. Only after its handshake does the connection decrypt
- * provisioning messages, one per TLS record. Requests go to the handler together with this
- * connection, which then carries the encrypted replies. The connection closes its socket when
- * the handshake fails or takes too long, the peer leaves, falls silent, sends something that is
- * not a request, or stops reading replies. The object stays alive after that and drops later
- * replies, so the owner decides when to release it.
+ * After authentication, each TLS record carries one provisioning request or reply.
+ * Closing the socket cancels the timer. The object can still receive late replies,
+ * which it drops.
  */
 class Connection final : public provisioning::Session,
                          public hop::transport::PacketSink,
                          public std::enable_shared_from_this<Connection> {
   public:
     /**
-     * Take a connected SOCK_SEQPACKET socket and watch it on the event loop.
+     * Take a connected socket and schedule asynchronous TLS handshake processing.
      *
+     * @param event Borrowed loop for socket input and deadlines.
+     * @param fd Connected SOCK_SEQPACKET descriptor transferred to the connection.
      * @param receive_mtu The largest packet the peer may send.
      * @param send_mtu The largest packet the peer accepts. Longer TLS flights are split.
      * @param key The device ID and setup secret that every configurator must prove.
-     * @param error Receives a negative errno value on failure. fd is closed then.
+     * @param handler Receives authenticated requests and must outlive the connection.
+     * @param error Receives a negative errno on failure, in which case fd is closed.
+     * @param timeouts Handshake and idle limits.
      * @return The connection, or nullptr on error.
      */
     [[nodiscard]]
@@ -58,26 +56,31 @@ class Connection final : public provisioning::Session,
 
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
+
+    /** Release the socket watch and timer even if the peer is still connected. */
     ~Connection() override = default;
 
-    /** Encode, encrypt and send a reply. Closes the connection if it cannot be sent. */
+    /**
+     * Send on an authenticated socket and reschedule its idle timeout. Drop replies after closure.
+     */
     void send(hop::provisioning::Reply reply) override;
 
-    /** Check whether the socket is still open. */
+    /** Return true while the socket watch is active, including during the TLS handshake. */
     [[nodiscard]]
     bool is_open() const noexcept;
 
   private:
+    /** Size the receive buffer to detect a packet that exceeds the negotiated MTU. */
     Connection(provisioning::RequestHandler& handler, std::size_t receive_mtu, std::size_t send_mtu,
                ConnectionTimeouts timeouts);
 
-    /** The event loop reports a packet: pass it to TLS, then to the handshake or the reader. */
+    /** Process TLS input and reschedule the asynchronous idle timeout after authentication. */
     void on_readable(int fd);
 
     /** Decrypt every complete message and pass each request to the handler. */
     void read_messages();
 
-    /** TLS sends a packet to the configurator. Closes the connection if it cannot be sent. */
+    /** Send a packet without blocking and renew the idle timeout after authentication. */
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
 
@@ -85,28 +88,33 @@ class Connection final : public provisioning::Session,
     [[nodiscard]]
     std::size_t max_packet_size() const override;
 
-    /** Give an authenticated configurator the full idle time again after a packet. */
-    void restart_idle_timer();
+    /** Reschedule the asynchronous idle timeout after an authenticated packet. */
+    void restart_idle_timer_async();
 
-    /** The timer reports that the handshake took too long or the configurator fell silent. */
+    /** Close the connection when the handshake or idle deadline expires. */
     void on_timeout();
 
-    /** Pass a request to the handler, or close the connection for any other message. */
-    void dispatch(hop::provisioning::Message message);
+    /** Dispatch requests, including Configure which may start Wi-Fi asynchronously. */
+    void dispatch(const hop::provisioning::Request& request);
 
     /** Close the socket and stop the timer. Later replies are dropped. */
     void close();
 
     provisioning::RequestHandler& m_handler;
-    /** Sends through this connection. */
+
+    /** TLS sends its encrypted packets through this connection. */
     std::unique_ptr<security::TlsSession> m_tls;
+
     /** Set once the handshake has proven that the peer holds the setup secret. */
     bool m_authenticated = false;
     ConnectionTimeouts m_timeouts;
+
     /** Owns the socket, or is null once the connection is closed. */
     event::Source m_source;
+
     /** Runs the handshake timeout, then the idle timeout. Null once the connection is closed. */
     event::Source m_timer;
+
     /** One byte longer than the MTU, so a longer packet shows up as an overflow. */
     std::vector<std::uint8_t> m_buffer;
     std::size_t m_send_mtu;

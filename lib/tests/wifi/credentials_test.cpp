@@ -44,13 +44,12 @@ TEST(WifiCredentials, ChecksSsidLength) {
 TEST(WifiCredentials, ChecksPassphraseLength) {
     hop::wifi::WifiCredentials credentials{
         "HOP", PersonalAuth{std::string(7, 'a'), PersonalSecurity::Wpa2Wpa3}};
-    auto& auth = std::get<PersonalAuth>(credentials.auth);
     EXPECT_FALSE(hop::wifi::is_valid_credentials(credentials));
-    auth.passphrase = Passphrase(std::string(8, 'a'));
+    credentials.auth.passphrase = Passphrase(std::string(8, 'a'));
     EXPECT_TRUE(hop::wifi::is_valid_credentials(credentials));
-    auth.passphrase = Passphrase(std::string(63, 'a'));
+    credentials.auth.passphrase = Passphrase(std::string(63, 'a'));
     EXPECT_TRUE(hop::wifi::is_valid_credentials(credentials));
-    auth.passphrase = Passphrase(std::string(64, 'a'));
+    credentials.auth.passphrase = Passphrase(std::string(64, 'a'));
     EXPECT_FALSE(hop::wifi::is_valid_credentials(credentials));
 }
 

@@ -68,27 +68,46 @@ static Configure copy_configure(const configure& request) {
             {copy_string(body.ssid_m), copy_personal_auth(body.personal_auth_m)}};
 }
 
-std::optional<Message> decode(std::span<const std::uint8_t> input) {
+/** Return true for one complete CBOR message with no trailing bytes. Strings borrow the input. */
+static bool read_message(std::span<const std::uint8_t> input, ZcborMessage& message) {
     if (input.empty()) {
-        return std::nullopt;
+        return false;
     }
 
-    ZcborMessage message{};
     std::size_t consumed = 0;
     const auto status = cbor_decode_message(input.data(), input.size(), &message, &consumed);
+    return status == ZCBOR_SUCCESS && consumed == input.size();
+}
 
-    if (status != ZCBOR_SUCCESS || consumed != input.size()) {
+std::optional<Request> decode_request(std::span<const std::uint8_t> input) {
+    ZcborMessage message{};
+    if (!read_message(input, message)) {
         return std::nullopt;
     }
 
-    // zcbor generates message_r from the message rule in docs/protocol/messages.cddl.
-    // cbor_decode_message sets message_choice to identify the active union member.
     switch (message.message_choice) {
         case choice::CONFIGURE:
             return copy_configure(message.configure_m);
 
+        case choice::GET_RESULT:
+            return GetResult{message.get_result_m.attempt_id_m};
+
+        case choice::ACKNOWLEDGE:
+            return Acknowledge{message.acknowledge_m.attempt_id_m};
+
+        default:
+            return std::nullopt;
+    }
+}
+
+std::optional<Reply> decode_reply(std::span<const std::uint8_t> input) {
+    ZcborMessage message{};
+    if (!read_message(input, message)) {
+        return std::nullopt;
+    }
+
+    switch (message.message_choice) {
         case choice::ACCEPTED:
-            // accepted_m holds the decoded fields of the CDDL accepted message.
             return Accepted{message.accepted_m.attempt_id_m};
 
         case choice::PROGRESS: {
@@ -112,12 +131,6 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
             return outcome;
         }
 
-        case choice::GET_RESULT:
-            return GetResult{message.get_result_m.attempt_id_m};
-
-        case choice::ACKNOWLEDGE:
-            return Acknowledge{message.acknowledge_m.attempt_id_m};
-
         case choice::ERROR: {
             const auto& error = message.error_m;
 
@@ -126,9 +139,10 @@ std::optional<Message> decode(std::span<const std::uint8_t> input) {
                 ErrorCode{error.error_body_m.error_code_m},
             };
         }
-    }
 
-    return std::nullopt;
+        default:
+            return std::nullopt;
+    }
 }
 
 /**
@@ -167,7 +181,7 @@ std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8
         return std::nullopt;
     }
 
-    const auto& auth = std::get<wifi::PersonalAuth>(request.credentials.auth);
+    const auto& auth = request.credentials.auth;
     const auto passphrase = borrow_string(auth.passphrase.view());
     personal_auth_r settings{};
 

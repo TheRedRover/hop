@@ -7,7 +7,7 @@
 
 namespace hop::daemon::device {
 
-/** Accept exactly one valid device ID with an optional trailing newline. */
+/** Return the ID if the stream contains one valid ID with an optional final newline. */
 [[nodiscard]]
 std::optional<std::string> read_device_id(std::istream& input);
 

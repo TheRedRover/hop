@@ -6,10 +6,7 @@
 namespace hop::transport::ble {
 
 /**
- * LE L2CAP PSM on which the device accepts configurator connections.
- *
- * The first dynamic LE PSM. It is fixed rather than published over GATT because nothing else
- * on the device listens on L2CAP.
+ * Both peers use this fixed LE L2CAP PSM so the configurator can connect without GATT discovery.
  */
 inline constexpr std::uint16_t L2CAP_PSM = 0x0080;
 

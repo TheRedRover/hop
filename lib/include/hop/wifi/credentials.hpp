@@ -7,22 +7,18 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant>
 
 namespace hop::wifi {
 
 inline constexpr std::size_t SSID_MAX_LENGTH = 32;
 inline constexpr std::size_t WPA2_PASSPHRASE_MIN_LENGTH = 8;
 inline constexpr std::size_t WPA2_PASSPHRASE_MAX_LENGTH = 63;
-/** SAE itself has no limit. HOP sets one so that every Configure fits MAX_REQUEST_SIZE. */
+/** HOP limits the passphrase so every Configure fits MAX_REQUEST_SIZE. */
 inline constexpr std::size_t WPA3_PASSPHRASE_MAX_LENGTH = 128;
 
 /**
- * A Wi-Fi passphrase that overwrites its bytes when it is destroyed.
- *
- * The text is kept inside the object, never on the heap, so a copy or a move cannot leave it in
- * freed memory: every copy wipes itself. Longer text is cut one byte past the longest valid
- * passphrase, which still fails validation.
+ * Each copy stores its own passphrase inline and wipes the buffer on destruction.
+ * Oversized text retains one extra byte so validation can still detect it.
  */
 class Passphrase {
   public:
@@ -30,19 +26,29 @@ class Passphrase {
     static constexpr std::size_t CAPACITY = WPA3_PASSPHRASE_MAX_LENGTH + 1;
 
     /**
-     * Read one line from a borrowed descriptor and retry interrupted reads.
-     * @param error Receives zero or a negative errno. No partial result on failure.
+     * Read through the first newline or EOF, retrying interrupted reads.
+     * @param fd Borrowed descriptor. An oversized line may leave unread bytes.
+     * @param error Zero on success, -EMSGSIZE for oversized input or a negative read error.
      */
     [[nodiscard]]
     static std::optional<Passphrase> read_line(int fd, int& error);
 
+    /** Create an empty passphrase with zeroed storage. */
     Passphrase() noexcept = default;
+
+    /** Keep up to CAPACITY bytes so oversized input still fails validation. */
     explicit Passphrase(std::string_view text) noexcept;
+
+    /** Wipe the entire buffer, including any unused bytes. */
     ~Passphrase();
 
+    /** Make an independent copy that wipes its own storage on destruction. */
     Passphrase(const Passphrase&) noexcept = default;
+
+    /** Replace the entire buffer, including bytes beyond the new length. */
     Passphrase& operator=(const Passphrase&) noexcept = default;
 
+    /** Borrow the stored bytes without the trailing terminator. */
     [[nodiscard]]
     std::string_view view() const noexcept {
         return {m_bytes.data(), m_size};
@@ -54,6 +60,7 @@ class Passphrase {
         return m_bytes.data();
     }
 
+    /** Compare the stored lengths and bytes, including embedded zeros. */
     bool operator==(const Passphrase& other) const noexcept {
         return view() == other.view();
     }
@@ -76,27 +83,26 @@ struct PersonalAuth {
     Passphrase passphrase;
     PersonalSecurity security;
 
+    /** Compare the passphrase and the required security mode. */
     bool operator==(const PersonalAuth&) const = default;
 };
-
-/** Reserve the authentication variant for future methods such as Enterprise. */
-using WifiAuth = std::variant<PersonalAuth>;
 
 /** Network name and authentication settings. */
 struct WifiCredentials {
     std::string ssid;
-    WifiAuth auth;
+    PersonalAuth auth;
 
+    /** Compare the SSID bytes and authentication settings. */
     bool operator==(const WifiCredentials&) const = default;
 };
 
-/** Accept SSIDs of 1 to 32 bytes. */
+/** Return true for SSIDs containing 1 to 32 bytes, including embedded zeros. */
 [[nodiscard]]
 constexpr bool is_valid_ssid(std::string_view ssid) noexcept {
     return !ssid.empty() && ssid.size() <= SSID_MAX_LENGTH;
 }
 
-/** Validate a WPA2-compatible passphrase. */
+/** Return true for 8 to 63 printable ASCII bytes. */
 [[nodiscard]]
 constexpr bool is_valid_wpa2_passphrase(std::string_view passphrase) noexcept {
     return passphrase.size() >= WPA2_PASSPHRASE_MIN_LENGTH &&
@@ -104,14 +110,14 @@ constexpr bool is_valid_wpa2_passphrase(std::string_view passphrase) noexcept {
            detail::is_printable_ascii(passphrase);
 }
 
-/** Apply HOP's printable ASCII policy for WPA3-only networks. */
+/** Return true for 1 to 128 printable ASCII bytes in WPA3-only mode. */
 [[nodiscard]]
 constexpr bool is_valid_wpa3_passphrase(std::string_view passphrase) noexcept {
     return !passphrase.empty() && passphrase.size() <= WPA3_PASSPHRASE_MAX_LENGTH &&
            detail::is_printable_ascii(passphrase);
 }
 
-/** Select the passphrase rules for the requested security mode. */
+/** Return true if the passphrase satisfies the selected security mode. */
 [[nodiscard]]
 inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
     switch (auth.security) {
@@ -124,11 +130,10 @@ inline bool is_valid_personal_auth(const PersonalAuth& auth) noexcept {
     return false;
 }
 
-/** Validate the network name and authentication settings. */
+/** Return true if both the SSID and the authentication settings are valid. */
 [[nodiscard]]
 inline bool is_valid_credentials(const WifiCredentials& credentials) noexcept {
-    const auto* auth = std::get_if<PersonalAuth>(&credentials.auth);
-    return is_valid_ssid(credentials.ssid) && auth && is_valid_personal_auth(*auth);
+    return is_valid_ssid(credentials.ssid) && is_valid_personal_auth(credentials.auth);
 }
 
 } // namespace hop::wifi

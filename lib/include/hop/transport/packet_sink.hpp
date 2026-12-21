@@ -10,6 +10,7 @@ namespace hop::transport {
 /** Sends packets to the peer: a socket, a platform channel or a test. */
 class PacketSink {
   public:
+    /** Release the concrete packet sink through its interface. */
     virtual ~PacketSink() = default;
 
     /**

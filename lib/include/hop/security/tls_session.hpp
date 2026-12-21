@@ -23,15 +23,16 @@ enum class TlsRole { Client, Server };
 /**
  * One TLS 1.3 session keyed by the setup secret, without certificates.
  *
- * The session sends its bytes through a PacketSink and reads nothing itself: pass every packet
- * from the peer to receive(), then call continue_handshake() or read(). Each send() becomes
- * one TLS record, and each read() returns one record, so message boundaries survive.
+ * Pass incoming packets to receive(), then call continue_handshake() or read().
+ * HOP messages fit in one TLS record. The session splits outgoing TLS bytes into packets
+ * that fit the PacketSink and returns at most one decrypted record per read().
  */
 class TlsSession {
   public:
     /**
      * Prepare a session for one device.
      *
+     * @param role Select the client or server side of the handshake.
      * @param key The device ID and setup secret. The session keeps its own copy.
      * @param peer Receives every packet the session sends. Must outlive the session.
      * @param error Set to a negative errno on failure.
@@ -57,10 +58,9 @@ class TlsSession {
     int continue_handshake();
 
     /**
-     * Encrypt one message as one record and send it.
+     * Encrypt one provisioning message and send its TLS bytes through the packet sink.
      *
-     * @return 0, -EPROTO if the session is not established or has failed, or the error of the
-     *         sink.
+     * @return 0 on success, -EPROTO on TLS failure, or the error returned by the sink.
      */
     [[nodiscard]]
     int send(std::span<const std::uint8_t> message);
@@ -75,27 +75,27 @@ class TlsSession {
     [[nodiscard]]
     int read(std::span<std::uint8_t> buffer);
 
-    /**
-     * Check that the handshake used an ephemeral (EC)DHE key exchange, so a leaked setup secret
-     * does not reveal earlier sessions.
-     */
+    /** Return true if the established PSK session also negotiated an ephemeral key exchange. */
     [[nodiscard]]
     bool has_forward_secrecy() const;
 
   private:
     /** Frees the SSL_CTX. */
     struct ContextFree {
+        /** Release the OpenSSL context reference. */
         void operator()(ssl_ctx_st* context) const noexcept;
     };
 
     /** Frees the SSL object, its BIOs and its session keys. */
     struct SslFree {
+        /** Release the session and its attached BIOs. */
         void operator()(ssl_st* ssl) const noexcept;
     };
 
+    /** Copy the device credentials and borrow the packet sink for this session. */
     TlsSession(const DeviceKey& key, transport::PacketSink& peer);
 
-    /** Check that the handshake has finished and used the PSK, which proves the peer's secret. */
+    /** Return true once the handshake has finished with the setup PSK. */
     [[nodiscard]]
     bool is_established() const;
 

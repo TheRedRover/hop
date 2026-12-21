@@ -31,6 +31,7 @@ constexpr std::size_t MTU = 672;
 /** Plays the device: a TLS server that answers each message with respond(). */
 class FakeDevice final : public Transport {
   public:
+    /** Set up the server side of an in-memory TLS exchange. */
     explicit FakeDevice(const DeviceKey& key = make_key()) {
         m_to_client.limit = MTU;
         int error = 0;
@@ -42,10 +43,12 @@ class FakeDevice final : public Transport {
         return MTU;
     }
 
+    /** Return the limit for packets travelling back to the client. */
     std::size_t receive_mtu() const override {
         return m_to_client.limit;
     }
 
+    /** Record client traffic and let the simulated device answer unless silenced. */
     int send_packet(std::span<const std::uint8_t> packet) override {
         if (packet.size() > MTU) {
             return -EMSGSIZE;
@@ -64,6 +67,7 @@ class FakeDevice final : public Transport {
         return 0;
     }
 
+    /** Read one server packet or simulate a timeout if the queue is empty. */
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds) override {
         if (m_to_client.packets.empty()) {
             return -ETIMEDOUT;

@@ -15,6 +15,8 @@ class L2capTransport final : public Transport {
     /**
      * Connect to the HOP PSM of the device at a public address, waiting up to the timeout.
      *
+     * @param address Public Bluetooth address of the device.
+     * @param timeout Maximum wait for the socket to connect.
      * @param error Set to -ETIMEDOUT if the device does not answer in time, or to another
      *              negative errno.
      */
@@ -25,18 +27,23 @@ class L2capTransport final : public Transport {
     /**
      * Take ownership of a connected blocking packet socket.
      *
+     * @param fd Connected socket to close on destruction.
      * @param send_mtu The largest packet the device accepts.
      * @param receive_mtu The largest packet the local socket accepts.
      */
     explicit L2capTransport(int fd, std::uint16_t send_mtu, std::uint16_t receive_mtu);
+
+    /** Close the connected L2CAP socket. */
     ~L2capTransport() override;
 
     L2capTransport(const L2capTransport&) = delete;
     L2capTransport& operator=(const L2capTransport&) = delete;
 
+    /** Send one complete packet on the blocking socket. */
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
 
+    /** Wait for one packet and return -EMSGSIZE if the kernel truncated it. */
     [[nodiscard]]
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout) override;
 

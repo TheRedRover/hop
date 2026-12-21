@@ -8,13 +8,12 @@
 namespace hop::log {
 
 /**
- * Log to the journal under systemd and to stderr otherwise, prefixed with the program name.
- *
- * Messages less severe than the level in HOP_LOG_LEVEL are dropped. The level is read once
- * and defaults to info, so LOG_DEBUG messages appear only with HOP_LOG_LEVEL=debug.
+ * Write to the journal under systemd and fall back to stderr if unavailable.
+ * The minimum severity comes from HOP_LOG_LEVEL and defaults to info.
  *
  * @param priority A syslog priority such as LOG_DEBUG, LOG_INFO or LOG_ERR.
- * @param detail Appended to message, for example an error description.
+ * @param message Text to log without credentials or key material.
+ * @param detail Text appended to the message, such as an error description.
  */
 void message(int priority, std::string_view message, std::string_view detail = {});
 

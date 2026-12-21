@@ -40,7 +40,7 @@ progress-body = {0: progress-stage}
 ; 5 timeout, 6 association failed. Show unknown codes as a generic failure.
 ; Error codes: 1 invalid credentials, 2 attempt active,
 ; 3 attempt already completed, 4 configuration closed,
-; 5 storage write failed, 6 unknown attempt.
+; 6 unknown attempt.
 error-code = uint
 result-body = success-result / failed-result
 success-result = {0: true}

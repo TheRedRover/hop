@@ -15,9 +15,9 @@ using hop::provisioning::Configure;
 using hop::provisioning::Error;
 using hop::provisioning::ErrorCode;
 using hop::provisioning::GetResult;
-using hop::provisioning::Message;
 using hop::provisioning::Progress;
 using hop::provisioning::ProgressStage;
+using hop::provisioning::Request;
 using hop::provisioning::Result;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
@@ -29,19 +29,23 @@ using Packet = std::vector<std::uint8_t>;
 /** Records sent packets and returns queued packets or errors. */
 class FakeTransport final : public Transport {
   public:
+    /** Allow a complete provisioning request in one packet. */
     std::size_t max_packet_size() const override {
         return hop::provisioning::MAX_REQUEST_SIZE;
     }
 
+    /** Reserve room for the largest provisioning reply. */
     std::size_t receive_mtu() const override {
         return hop::provisioning::MAX_REPLY_SIZE;
     }
 
+    /** Record the attempted send even when the test injects an error. */
     int send_packet(std::span<const std::uint8_t> packet) override {
         sent.emplace_back(packet.begin(), packet.end());
         return send_error;
     }
 
+    /** Consume one queued packet or simulate a timeout immediately. */
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds) override {
         if (incoming.empty()) {
             return -ETIMEDOUT;
@@ -94,9 +98,9 @@ TEST_F(ClientTest, SendsEachRequestAsOnePacket) {
     EXPECT_EQ(client->send(Acknowledge{42}), 0);
 
     ASSERT_EQ(transport->sent.size(), 3U);
-    EXPECT_EQ(hop::provisioning::decode(transport->sent[0]), Message{make_configure()});
-    EXPECT_EQ(hop::provisioning::decode(transport->sent[1]), Message{GetResult{42}});
-    EXPECT_EQ(hop::provisioning::decode(transport->sent[2]), Message{Acknowledge{42}});
+    EXPECT_EQ(hop::provisioning::decode_request(transport->sent[0]), Request{make_configure()});
+    EXPECT_EQ(hop::provisioning::decode_request(transport->sent[1]), Request{GetResult{42}});
+    EXPECT_EQ(hop::provisioning::decode_request(transport->sent[2]), Request{Acknowledge{42}});
 }
 
 TEST_F(ClientTest, RejectsRepliesForAnotherAttempt) {

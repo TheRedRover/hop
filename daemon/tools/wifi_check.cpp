@@ -1,10 +1,9 @@
 // hop-wifi-check: drive wifi::NetworkManager on a real device, for scripts/pi-wifi-scenarios.sh.
 //
 //   hop-wifi-check start SSID wpa2|wpa3 UUID < passphrase-file
-//   hop-wifi-check find UUID
 //
 // The passphrase comes from stdin so that it never appears in a command line. The outcome goes
-// to stdout as "outcome: success" or "outcome: <ResultCode>".
+// to stdout as "outcome: success", "outcome: <ResultCode>" or "outcome: unknown".
 
 #include "hop/log/log.hpp"
 #include "hop/provisioning/result_code.hpp"
@@ -19,29 +18,25 @@
 
 namespace {
 
-using hop::daemon::wifi::ActivationId;
+using hop::daemon::wifi::ConnectionUuid;
 using hop::daemon::wifi::NetworkManager;
 using hop::provisioning::ResultCode;
 
 /** Print the usage and return the exit status for bad arguments. */
 int usage() {
-    std::fputs("usage: hop-wifi-check start SSID wpa2|wpa3 UUID < passphrase-file\n"
-               "       hop-wifi-check find UUID\n",
-               stderr);
+    std::fputs("usage: hop-wifi-check start SSID wpa2|wpa3 UUID < passphrase-file\n", stderr);
     return 2;
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    const bool start = argc == 5 && std::string_view(argv[1]) == "start";
-    const bool find = argc == 3 && std::string_view(argv[1]) == "find";
-    if (!start && !find) {
+    if (argc != 5 || std::string_view(argv[1]) != "start") {
         return usage();
     }
 
-    ActivationId activation{1, {}};
-    if (uuid_parse(argv[start ? 4 : 2], activation.profile_uuid.data()) != 0) {
+    ConnectionUuid uuid{};
+    if (uuid_parse(argv[4], uuid.data()) != 0) {
         return usage();
     }
 
@@ -74,32 +69,31 @@ int main(int argc, char** argv) {
     };
 
     NetworkManager::Callbacks callbacks{completion, [event] {
-                                            std::printf("outcome: lookup failed\n");
+                                            std::printf("outcome: unknown\n");
                                             sd_event_exit(event, 1);
                                         }};
-    bool sent = false;
-    if (start) {
+
+    // Destroy the input and credentials before waiting for NetworkManager.
+    {
         const auto passphrase = hop::wifi::Passphrase::read_line(STDIN_FILENO, error);
         if (!passphrase) {
             hop::log::failure("Cannot read the passphrase: ", error);
             return 1;
         }
+
         const auto security = std::string_view(argv[3]) == "wpa3"
                                   ? hop::wifi::PersonalSecurity::Wpa3Only
                                   : hop::wifi::PersonalSecurity::Wpa2Wpa3;
-        hop::wifi::WifiCredentials settings{argv[2],
-                                            hop::wifi::PersonalAuth(passphrase->view(), security)};
+        const hop::wifi::WifiCredentials settings{
+            argv[2], hop::wifi::PersonalAuth(passphrase->view(), security)};
         if (!hop::wifi::is_valid_credentials(settings)) {
             return usage();
         }
-        sent = manager->start_async(activation, std::move(settings), std::move(callbacks));
-    } else {
-        sent = manager->find_outcome_async(activation, std::move(callbacks));
-    }
 
-    if (!sent) {
-        hop::log::message(LOG_ERR, "The Wi-Fi request was not sent");
-        return 1;
+        if (!manager->start_with_uuid_async(uuid, settings, std::move(callbacks))) {
+            hop::log::message(LOG_ERR, "The Wi-Fi request was not sent");
+            return 1;
+        }
     }
 
     const int status = sd_event_loop(event);

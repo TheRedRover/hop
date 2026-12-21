@@ -2,8 +2,6 @@ add_executable(hop_daemon_tests
     startup_test.cpp
     ble/connection_test.cpp
     device/device_id_reader_test.cpp
-    storage/file_store_test.cpp
-    storage/state_codec_test.cpp
     provisioning/state_machine_test.cpp
     provisioning/controller_test.cpp
     provisioning/describe_test.cpp

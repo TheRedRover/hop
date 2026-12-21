@@ -8,6 +8,7 @@ namespace hop::daemon::provisioning {
 /** An authenticated session that can carry replies to the configurator. */
 class Session {
   public:
+    /** Release the transport resources owned by the session. */
     virtual ~Session() = default;
 
     /** Send a reply to the configurator, or drop it if the session can no longer carry it. */

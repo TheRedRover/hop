@@ -6,12 +6,13 @@ namespace hop::daemon::provisioning {
 /** Finish setup and choose the daemon's exit status. */
 class Service {
   public:
+    /** Release the service without signalling setup completion. */
     virtual ~Service() = default;
 
-    /** Stop the event loop. main then exits with a success status. */
-    virtual void finish_with_success() = 0;
+    /** Record the acknowledgement and stop the loop, failing if the flag cannot be created. */
+    virtual void complete_setup() = 0;
 
-    /** Stop the event loop. main then exits with a failure status. */
+    /** Request an event loop exit with a failure status. */
     virtual void finish_with_failure() = 0;
 };
 

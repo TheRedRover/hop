@@ -1,11 +1,11 @@
 #include "hop/configurator/client.hpp"
-#include "hop/detail/overloaded.hpp"
 #include "hop/security/secret.hpp"
 #include <array>
 #include <cerrno>
 #include <cstdint>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace hop::configurator {
 
@@ -37,28 +37,17 @@ std::optional<provisioning::Reply> Client::receive(provisioning::AttemptId expec
         return std::nullopt;
     }
 
-    auto message = provisioning::decode(std::span(packet.data(), static_cast<std::size_t>(length)));
-    if (!message) {
+    auto reply =
+        provisioning::decode_reply(std::span(packet.data(), static_cast<std::size_t>(length)));
+
+    // Every reply type carries the ID of the attempt it describes.
+    const auto matches = [expected](const auto& value) { return value.attempt_id == expected; };
+    if (!reply || !std::visit(matches, *reply)) {
         error = -EBADMSG;
         return std::nullopt;
     }
 
-    // Reject requests from the device and match every reply to the outstanding attempt.
-    const auto match = detail::Overloaded{
-        [](const provisioning::Configure&) { return std::nullopt; },
-        [](const provisioning::GetResult&) { return std::nullopt; },
-        [](const provisioning::Acknowledge&) { return std::nullopt; },
-        [expected](const auto& reply) -> std::optional<provisioning::Reply> {
-            if (reply.attempt_id != expected) {
-                return std::nullopt;
-            }
-
-            return reply;
-        },
-    };
-
-    auto reply = std::visit<std::optional<provisioning::Reply>>(match, *message);
-    error = reply ? 0 : -EBADMSG;
+    error = 0;
     return reply;
 }
 

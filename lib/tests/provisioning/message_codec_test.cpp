@@ -57,8 +57,8 @@ TEST(MessageCodec, RequiresExactlyOneMessage) {
     constexpr std::array<std::uint8_t, 11> input{
         0xA1, 0x00, 0xA3, 0x00, 0x01, 0x01, 0x02, 0x02, 0x18, 0x2A, 0x00,
     };
-    EXPECT_TRUE(hop::provisioning::decode(ACCEPTED_42).has_value());
-    EXPECT_FALSE(hop::provisioning::decode(input).has_value());
+    EXPECT_TRUE(hop::provisioning::decode_reply(ACCEPTED_42).has_value());
+    EXPECT_FALSE(hop::provisioning::decode_reply(input).has_value());
 }
 
 /** Fail when the buffer is one byte too small. */
@@ -108,42 +108,47 @@ TEST(MessageCodec, EncodesResultQueriesAndStatusUpdates) {
 
     check(encode(GetResult{1}, output), packet(MessageType::GetResult));
     check(encode(Acknowledge{1}, output), packet(MessageType::Acknowledge));
-    check(encode(Progress{1, hop::provisioning::ProgressStage::CleaningUp}, output),
-          packet(MessageType::Progress, {0xA1, 0, 3}));
+    check(encode(Progress{1, hop::provisioning::ProgressStage::Connecting}, output),
+          packet(MessageType::Progress, {0xA1, 0, 1}));
     check(encode(Result{1, std::nullopt}, output), packet(MessageType::Result, {0xA1, 0, 0xF5}));
     check(encode(Result{1, ResultCode{0}}, output),
           packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 0}));
     check(encode(Result{1, ResultCode{7}}, output),
           packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 7}));
-    check(encode(Error{1, hop::provisioning::ErrorCode::StorageWriteFailed}, output),
-          packet(MessageType::Error, {0xA1, 0, 5}));
+    check(encode(Error{1, hop::provisioning::ErrorCode::UnknownAttempt}, output),
+          packet(MessageType::Error, {0xA1, 0, 6}));
 }
 
-/** The generated decoder must agree with the C++ message codes. */
-TEST(MessageCodec, MatchesSchema) {
-    auto accepted_message = decode(packet(MessageType::Accepted));
-    auto progress_message = decode(packet(MessageType::Progress, {0xA1, 0, 3}));
-    auto success = decode(packet(MessageType::Result, {0xA1, 0, 0xF5}));
-    auto failure = decode(packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 7}));
-    auto query = decode(packet(MessageType::GetResult));
-    auto ack = decode(packet(MessageType::Acknowledge));
-    auto error_message = decode(packet(MessageType::Error, {0xA1, 0, 5}));
+/** Each wire request is valid only on the daemon side. */
+TEST(MessageCodec, DecodesRequestsOnlyAsRequests) {
+    auto query = packet(MessageType::GetResult);
+    const auto ack = packet(MessageType::Acknowledge);
 
-    ASSERT_TRUE(accepted_message && progress_message && success && failure && query && ack &&
-                error_message);
-    EXPECT_EQ(std::get<Accepted>(*accepted_message).attempt_id, 1u);
-    EXPECT_EQ(std::get<Progress>(*progress_message).stage,
-              hop::provisioning::ProgressStage::CleaningUp);
-    EXPECT_FALSE(std::get<Result>(*success).error_code);
-    EXPECT_EQ(std::get<Result>(*failure).error_code, ResultCode{7});
-    EXPECT_EQ(std::get<GetResult>(*query).attempt_id, 1u);
-    EXPECT_EQ(std::get<Acknowledge>(*ack).attempt_id, 1u);
-    EXPECT_EQ(std::get<Error>(*error_message).code,
-              hop::provisioning::ErrorCode::StorageWriteFailed);
+    EXPECT_EQ(decode_request(query), Request{GetResult{1}});
+    EXPECT_EQ(decode_request(ack), Request{Acknowledge{1}});
+    EXPECT_FALSE(decode_reply(query));
+    EXPECT_FALSE(decode_reply(ack));
+
+    query.push_back(0);
+    EXPECT_FALSE(decode_request(query));
+}
+
+/** Each wire reply is valid only on the configurator side. */
+TEST(MessageCodec, DecodesRepliesOnlyAsReplies) {
+    const auto check = [](const std::vector<std::uint8_t>& input, const Reply& expected) {
+        EXPECT_EQ(decode_reply(input), expected);
+        EXPECT_FALSE(decode_request(input));
+    };
+
+    check(packet(MessageType::Accepted), Accepted{1});
+    check(packet(MessageType::Progress, {0xA1, 0, 1}), Progress{1, ProgressStage::Connecting});
+    check(packet(MessageType::Result, {0xA1, 0, 0xF5}), Result{1, std::nullopt});
+    check(packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 7}), Result{1, ResultCode{7}});
+    check(packet(MessageType::Error, {0xA1, 0, 6}), Error{1, ErrorCode::UnknownAttempt});
 }
 
 /** Check the mode discriminator and preserve embedded zeros in the SSID. */
-TEST(MessageCodec, EncodesConfigure) {
+TEST(MessageCodec, RoundTripsConfigure) {
     using hop::wifi::PersonalAuth;
     using hop::wifi::PersonalSecurity;
     const auto check = [](PersonalSecurity mode, std::uint8_t mode_code) {
@@ -154,6 +159,8 @@ TEST(MessageCodec, EncodesConfigure) {
         std::vector<std::uint8_t> output(expected.size());
         ASSERT_EQ(encode(request, output), expected.size());
         EXPECT_EQ(output, expected);
+        EXPECT_EQ(decode_request(output), Request{request});
+        EXPECT_FALSE(decode_reply(output));
     };
 
     check(PersonalSecurity::Wpa2Wpa3, 1);
@@ -173,9 +180,9 @@ TEST(MessageCodec, OwnsCredentials) {
     auto input =
         packet(MessageType::Configure, {0xA2, 0,    0x43, 'H', 'O', 'P', 1,   0xA2, 1,   1,
                                         2,    0x68, 't',  'e', 's', 't', 'p', 'a',  's', 's'});
-    const auto decoded = decode(input);
+    const auto decoded = decode_request(input);
     input.back() = '\n';
-    const auto invalid = decode(input);
+    const auto invalid = decode_request(input);
     ASSERT_TRUE(invalid);
     EXPECT_FALSE(std::get<Configure>(*invalid).is_valid());
     std::ranges::fill(input, 0);
@@ -183,7 +190,7 @@ TEST(MessageCodec, OwnsCredentials) {
     ASSERT_TRUE(decoded);
     const auto& credentials = std::get<Configure>(*decoded).credentials;
     EXPECT_EQ(credentials.ssid, "HOP");
-    EXPECT_EQ(std::get<hop::wifi::PersonalAuth>(credentials.auth).passphrase.view(), "testpass");
+    EXPECT_EQ(credentials.auth.passphrase.view(), "testpass");
 }
 
 /** Every valid request fits the request buffer, however long its fields are. */
@@ -216,12 +223,12 @@ TEST(MessageCodec, ChecksPassphraseLength) {
         return bytes;
     };
 
-    EXPECT_FALSE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MIN_LENGTH - 1)));
-    EXPECT_TRUE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MIN_LENGTH)));
-    EXPECT_TRUE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MAX_LENGTH)));
-    EXPECT_FALSE(decode(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MAX_LENGTH + 1)));
-    EXPECT_TRUE(decode(with_passphrase(2, hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH)));
-    EXPECT_FALSE(decode(with_passphrase(2, hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH + 1)));
+    EXPECT_FALSE(decode_request(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MIN_LENGTH - 1)));
+    EXPECT_TRUE(decode_request(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MIN_LENGTH)));
+    EXPECT_TRUE(decode_request(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MAX_LENGTH)));
+    EXPECT_FALSE(decode_request(with_passphrase(1, hop::wifi::WPA2_PASSPHRASE_MAX_LENGTH + 1)));
+    EXPECT_TRUE(decode_request(with_passphrase(2, hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH)));
+    EXPECT_FALSE(decode_request(with_passphrase(2, hop::wifi::WPA3_PASSPHRASE_MAX_LENGTH + 1)));
 }
 
 /** Every reply fits the reply buffer, even with the largest attempt ID and code. */
@@ -235,7 +242,7 @@ TEST(MessageCodec, FitsTheLargestReply) {
     EXPECT_TRUE(encode(Error{LARGEST_ID, ErrorCode{LARGEST_CODE}}, output));
 }
 
-/** The two public send types reject every message from the other direction. */
+/** Request and Reply exclude all message types from the opposite direction. */
 static_assert(!std::is_constructible_v<Request, Accepted>);
 static_assert(!std::is_constructible_v<Request, Progress>);
 static_assert(!std::is_constructible_v<Request, Result>);

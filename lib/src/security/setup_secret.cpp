@@ -12,7 +12,7 @@ std::optional<Secret> parse_setup_secret(std::string_view hex) {
         return std::nullopt;
     }
 
-    // Decode straight into the secret, so the key never sits in a temporary buffer.
+    // Write the decoded bytes directly into storage that wipes itself on destruction.
     Secret secret(SETUP_SECRET_LENGTH);
     auto bytes = secret.bytes();
     for (std::size_t i = 0; i < bytes.size(); ++i) {
@@ -30,7 +30,7 @@ std::optional<Secret> read_setup_secret(const char* path, int& error) {
         return std::nullopt;
     }
 
-    // Read into a fixed buffer rather than a stream, so no copy of the secret stays behind.
+    // Use a fixed input buffer so we can wipe the encoded secret after parsing.
     std::array<char, 128> text{};
     const ssize_t length = read(fd, text.data(), text.size());
     error = length < 0 ? -errno : 0;

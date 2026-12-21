@@ -12,6 +12,7 @@ namespace hop::configurator {
 /** Exchanges provisioning messages with one device over any transport. */
 class Client {
   public:
+    /** Take ownership of the transport used for all requests and replies. */
     explicit Client(std::unique_ptr<Transport> transport);
 
     /**
@@ -25,8 +26,10 @@ class Client {
     /**
      * Wait for one reply and reject replies for another attempt.
      *
-     * @param error Set to -EBADMSG for a packet that is not a valid reply, or to the transport
-     *              error.
+     * @param expected Attempt ID that a reply must match.
+     * @param timeout Maximum wait for the next reply.
+     * @param error Zero on success, -EBADMSG for an invalid reply or mismatched attempt ID,
+     *              or the transport error.
      */
     [[nodiscard]]
     std::optional<provisioning::Reply> receive(provisioning::AttemptId expected,

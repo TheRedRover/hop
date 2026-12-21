@@ -3,10 +3,10 @@
 
 #include "event/registration.hpp"
 #include "wifi/activation.hpp"
+#include "wifi/connection_uuid.hpp"
 #include <chrono>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
 
@@ -14,111 +14,97 @@ namespace hop::daemon::wifi {
 
 /** Time limits of a Wi-Fi connection. Tests shorten them. */
 struct Timeouts {
-    /** Longest wait from the request to an activated device with an address. */
+    /** Deadline for activation, verification and saving the profile. */
     std::chrono::microseconds connection = std::chrono::seconds(60);
-    /** How long a request for secrets may last before the passphrase counts as rejected. */
+    /** Time in NEED_AUTH before the adapter reports an authentication failure. */
     std::chrono::microseconds secrets_grace = std::chrono::seconds(2);
 };
 
 /**
  * Connect to Wi-Fi through the NetworkManager D-Bus API.
  *
- * A profile is created in memory and written to disk only after the device is activated with an
- * IPv4 address, so a failed attempt or a reboot leaves no profile behind. One connection runs at
- * a time.
+ * Only one attempt can run at a time. Its profile stays in memory until the device
+ * uses that profile and has an IPv4 configuration.
  */
 class NetworkManager final : public Activation {
   public:
     /**
      * Find the Wi-Fi device. The lookup blocks on D-Bus, so call this before the event loop runs.
      *
+     * @param bus Borrowed system bus attached to the event loop.
+     * @param event Borrowed loop that dispatches D-Bus replies and timeouts.
      * @param error Receives a negative errno-style value on failure, -ENODEV without a Wi-Fi
-     * device or -ENOTUNIQ with more than one.
+     *              device or -ENOTUNIQ with more than one.
+     * @param timeouts Deadlines for activation and password requests.
      */
     static std::unique_ptr<NetworkManager> create(sd_bus* bus, sd_event* event, int& error,
                                                   Timeouts timeouts = {});
 
     NetworkManager(const NetworkManager&) = delete;
     NetworkManager& operator=(const NetworkManager&) = delete;
+
+    /** Cancel local callbacks without changing the profile in NetworkManager. */
     ~NetworkManager() override = default;
 
+    /**
+     * Start an asynchronous Wi-Fi attempt with a fresh profile UUID.
+     * @return True if queued for later completion, false if busy or unable to start.
+     */
     [[nodiscard]]
-    bool start_async(ActivationId activation, hop::wifi::WifiCredentials credentials,
-                     Callbacks callbacks) override;
+    bool start_async(const hop::wifi::WifiCredentials& credentials, Callbacks callbacks) override;
 
+    /**
+     * Start Wi-Fi asynchronously with a UUID the Pi tool can use for cleanup.
+     * @return True if started. On false neither callback runs.
+     */
     [[nodiscard]]
-    bool find_outcome_async(ActivationId activation, Callbacks callbacks,
-                            std::optional<hop::provisioning::ResultCode> cleanup = {}) override;
+    bool start_with_uuid_async(ConnectionUuid uuid, const hop::wifi::WifiCredentials& credentials,
+                               Callbacks callbacks);
 
   private:
+    /** Use the selected device and borrow the bus and event loop. */
     NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts);
 
-    /** The reply to AddAndActivateConnection2 from start_async(). */
+    /** Remember the profile and activation paths returned by AddAndActivateConnection2. */
     void on_activation_started(sd_bus_message* reply);
 
-    /** The reply to GetConnectionByUuid from find_outcome_async(). */
-    void on_profile_found(sd_bus_message* reply);
-
-    /** The device's StateChanged signal, watched while a connection runs. */
+    /** Track password requests and start asynchronous verification or deletion as needed. */
     void on_device_state(sd_bus_message* signal);
 
-    /** The reply to Delete from fail_async(). */
-    void on_deleted(sd_bus_message* reply);
+    /** Request connection details asynchronously for verify_profile_and_ipv4(). */
+    void request_connection_details_async();
 
-    /** The reply to Update2 from save_profile_async(). */
-    void on_saved(sd_bus_message* reply);
+    /** Check the profile and IPv4, then asynchronously query the device's active connection. */
+    void verify_profile_and_ipv4(sd_bus_message* reply);
 
-    /** The grace period from start_secrets_timer() ran out. */
-    void on_secrets_timeout();
+    /** Start an asynchronous save only if the device still uses this activation. */
+    void verify_device_connection(sd_bus_message* reply);
 
-    /** The connection timer set by start_async() or find_outcome_async() expired. */
-    void on_timeout();
-
-    /** Read what the device is doing with the profile found by find_outcome_async(). */
-    void check_device(sd_bus_message* reply);
-
-    /** Leave the UUID available for recovery when the outcome is uncertain. */
-    void report_unresolved();
-
-    /** Start the grace period for a request for secrets. */
-    int start_secrets_timer();
-
-    /** Verify both new and recovered connections under the original connection deadline. */
-    void verify_connection();
-
-    /** Fetch one property without blocking BLE or timer callbacks. */
-    void get_property(const std::string& path, std::string_view interface, const char* name,
-                      sd_bus_message_handler_t handler);
-
-    /** Stop for recovery on a failed D-Bus call or malformed verification reply. */
-    [[nodiscard]]
-    bool verification_ok(int result, std::string_view operation);
-
-    /** Check that the selected device still owns the expected activation. */
-    void on_active_path(sd_bus_message* reply);
-
-    /** Match the active connection to this attempt's profile and UUID. */
-    void on_active_properties(sd_bus_message* reply);
-
-    /** Recover the expected SSID from the profile and compare it with any live request. */
-    void on_profile_settings(sd_bus_message* reply);
-
-    /** Locate the access point currently associated with the selected device. */
-    void on_access_point(sd_bus_message* reply);
-
-    /** Compare the actual network name byte for byte with the profile. */
-    void on_ssid(sd_bus_message* reply);
-
-    /** Confirm a usable address on the candidate's IPv4 configuration. */
-    void on_addresses(sd_bus_message* reply);
-
-    /** Write the active profile to disk. Success is reported from on_saved(). */
+    /** Request an asynchronous save to disk and handle Update2 in on_profile_saved(). */
     void save_profile_async();
 
-    /** Delete the profile, which also disconnects it. The failure is reported from on_deleted(). */
+    /** Report success or start asynchronous deletion if NetworkManager rejected the save. */
+    void on_profile_saved(sd_bus_message* reply);
+
+    /** Schedule an asynchronous password timeout. Return a negative errno on failure. */
+    int start_secrets_timer_async();
+
+    /** Start asynchronous cleanup after a prolonged password request. */
+    void on_secrets_timeout();
+
+    /** Abort the attempt and asynchronously delete the candidate if its path is known. */
+    void on_timeout();
+
+    /** Request asynchronous deletion if the profile is known, or report an unknown outcome. */
     void fail_async(hop::provisioning::ResultCode code);
 
-    /** Release the pending calls, signal match and timer, then invoke the completion. */
+    /** Report the original failure once NetworkManager confirms deletion. */
+    void on_profile_deleted(sd_bus_message* reply);
+
+    /** Release the operation and notify the caller that the outcome is unknown. */
+    void report_unresolved();
+
+    /** Release the pending calls, signal match and timers before notifying the caller. */
     void release_and_report(std::optional<hop::provisioning::ResultCode> failure);
 
     sd_bus* m_bus;
@@ -127,28 +113,17 @@ class NetworkManager final : public Activation {
     std::string m_device;
     Timeouts m_timeouts;
 
-    /** Recheck the device after the last asynchronous verification read. */
-    enum class Phase {
-        Activating,
-        Recovering,
-        Connecting,
-        Verifying,
-        Rechecking,
-        Saving,
-        Deleting
-    };
-
-    /** All registrations expire together before notifying the caller. */
+    /** Per-attempt data and registrations released before the terminal callback. */
     struct Operation {
-        Phase phase;
+        /** Retain the expected profile identity while the connection is in flight. */
+        explicit Operation(ConnectionUuid profile_uuid) : uuid(profile_uuid) {}
+
         Callbacks callbacks;
-        std::string profile;
-        std::string active;
-        ConnectionUuid uuid{};
-        std::string ssid;
-        std::string ipv4;
-        std::optional<hop::provisioning::ResultCode> cleanup;
-        event::BusSlot call;
+        std::string profile_path;
+        std::string activation_path;
+        ConnectionUuid uuid;
+        std::optional<hop::provisioning::ResultCode> failure;
+        event::BusSlot pending_call;
         event::BusSlot state_match;
         event::Source timer;
         event::Source secrets_timer;

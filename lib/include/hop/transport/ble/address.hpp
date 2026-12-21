@@ -13,6 +13,7 @@ namespace hop::transport::ble {
 struct Address {
     std::array<std::uint8_t, 6> bytes;
 
+    /** Compare all six address bytes. */
     bool operator==(const Address&) const = default;
 };
 

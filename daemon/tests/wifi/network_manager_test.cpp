@@ -1,4 +1,5 @@
 #include "wifi/network_manager.hpp"
+#include "dbus/message.hpp"
 #include "wifi/nm_abi.hpp"
 #include <atomic>
 #include <cerrno>
@@ -14,7 +15,6 @@
 #include <vector>
 
 using namespace std::chrono_literals;
-using hop::daemon::wifi::ActivationId;
 using hop::daemon::wifi::NetworkManager;
 using hop::daemon::wifi::Timeouts;
 using hop::provisioning::ResultCode;
@@ -32,18 +32,46 @@ constexpr std::string_view OTHER_PROFILE = "/org/freedesktop/NetworkManager/Sett
 constexpr std::string_view ACTIVE = "/org/freedesktop/NetworkManager/ActiveConnection/5";
 inline constexpr std::string_view OTHER_ACTIVE =
     "/org/freedesktop/NetworkManager/ActiveConnection/6";
-inline constexpr std::string_view ACCESS_POINT = "/org/freedesktop/NetworkManager/AccessPoint/4";
 inline constexpr std::string_view IP4 = "/org/freedesktop/NetworkManager/IP4Config/1";
-constexpr std::string_view PROFILE_UUID = "12345678-9abc-def0-1234-56789abcdef0";
 
 // Device states the adapter passes through without acting on them.
 constexpr std::uint32_t DISCONNECTED = 30;
 constexpr std::uint32_t CONFIG = 50;
 constexpr std::uint32_t IP_CONFIG = 70;
 
-constexpr ActivationId ACTIVATION{42,
-                                  {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56,
-                                   0x78, 0x9a, 0xbc, 0xde, 0xf0}};
+/** Mirror the profile UUID sent by the adapter, skipping all unrelated settings. */
+int read_profile_uuid(sd_bus_message* call, std::string& uuid) {
+    using hop::daemon::dbus::for_each_entry;
+    return for_each_entry(call, "sa{sv}", [&] {
+        const char* group = nullptr;
+        if (sd_bus_message_read(call, "s", &group) <= 0) {
+            return -EBADMSG;
+        }
+
+        if (std::string_view(group) != "connection") {
+            return sd_bus_message_skip(call, "a{sv}");
+        }
+
+        return for_each_entry(call, "sv", [&] {
+            const char* key = nullptr;
+            if (sd_bus_message_read(call, "s", &key) <= 0) {
+                return -EBADMSG;
+            }
+
+            if (std::string_view(key) != "uuid") {
+                return sd_bus_message_skip(call, "v");
+            }
+
+            const char* value = nullptr;
+            if (sd_bus_message_read(call, "v", "s", &value) <= 0) {
+                return -EBADMSG;
+            }
+
+            uuid = value;
+            return 0;
+        });
+    });
+}
 
 /** One device state change: the new state and NetworkManager's reason for it. */
 struct StateChange {
@@ -57,47 +85,43 @@ struct StateChange {
  */
 class FakeNetworkManager {
   public:
-    /** Set before start(). */
+    /** Properties and signals to serve after AddAndActivateConnection2. */
+    std::vector<StateChange> states_after_activation;
+    std::string_view active_profile = PROFILE;
+    std::string_view active_path = ACTIVE;
+    std::string_view ipv4_path = IP4;
+    std::uint32_t active_state = NM_ACTIVE_CONNECTION_STATE_ACTIVATED;
     bool has_wifi = true;
     bool second_wifi = false;
     bool deny_device_type = false;
     bool reject_activation = false;
     bool deny_delete = false;
-    /** States sent right after AddAndActivateConnection2 is answered. */
-    std::vector<StateChange> states_after_activation;
-    /** What find_outcome_async() sees: whether our profile exists and what the device is doing. */
-    bool profile_exists = false;
-    /** Fail the profile lookup as NetworkManager does when it cannot serve the request. */
-    bool fail_lookup = false;
-    std::uint32_t device_state = DISCONNECTED;
-    std::string_view active_profile = "/";
-    std::string_view active_path = ACTIVE;
-    std::string_view active_uuid = PROFILE_UUID;
-    std::uint32_t active_state = 2;
-    bool binary_ssid = false;
+    bool wrong_uuid = false;
     bool disconnect_during_verification = false;
-    std::string_view ipv4_path = IP4;
-    std::string_view address = "192.168.1.20";
-    bool replace_after_lookup = false;
-    bool replace_after_address = false;
-    bool wrong_profile_ssid = false;
-    bool wrong_ap_ssid = false;
-    bool deny_settings = false;
+    bool replace_during_verification = false;
+    bool deny_active_properties = false;
 
     /** Read after stop(). */
+    int connection_details_reads = 0;
+    int active_path_reads = 0;
+    bool profile_exists = false;
+    std::vector<std::string> profile_uuids;
     std::string activated_device;
     std::string persist;
 
     std::atomic<bool> deleted = false;
     std::atomic<bool> saved_to_disk = false;
 
+    /** Use the server end of the socket pair for the fake D-Bus service. */
     explicit FakeNetworkManager(int fd) : m_fd(fd) {}
 
+    /** Join the worker before releasing its D-Bus state. */
     ~FakeNetworkManager() {
         stop();
     }
 
-    void start() {
+    /** Serve D-Bus calls asynchronously on a dedicated thread. */
+    void start_async() {
         sd_id128_t id{};
         ASSERT_GE(sd_id128_randomize(&id), 0);
         ASSERT_GE(sd_bus_new(&m_bus), 0);
@@ -110,6 +134,7 @@ class FakeNetworkManager {
         m_thread = std::thread([this] { run(); });
     }
 
+    /** Join the worker so the test can inspect the recorded requests. */
     void stop() {
         if (m_thread.joinable()) {
             m_stop = true;
@@ -119,8 +144,8 @@ class FakeNetworkManager {
         m_bus = sd_bus_flush_close_unref(m_bus);
     }
 
-    /** Send a state change from the fake's thread once the delay has passed. */
-    void send_state(StateChange change, std::chrono::milliseconds delay = 0ms) {
+    /** Queue a state change for asynchronous delivery after the requested delay. */
+    void send_state_async(StateChange change, std::chrono::milliseconds delay = 0ms) {
         const std::lock_guard lock(m_mutex);
         m_queued.push_back({change, std::chrono::steady_clock::now() + delay});
     }
@@ -155,7 +180,6 @@ class FakeNetworkManager {
     }
 
     void emit(StateChange change) {
-        device_state = change.state;
         sd_bus_emit_signal(m_bus, WIFI_DEVICE.data(), "org.freedesktop.NetworkManager.Device",
                            "StateChanged", "uuu", change.state, 0U, change.reason);
     }
@@ -187,36 +211,25 @@ class FakeNetworkManager {
         }
 
         if (member == "GetAll" && path == ACTIVE) {
-            return sd_bus_reply_method_return(
-                call, "a{sv}", 5, "Connection", "o", fake->active_profile.data(), "Uuid", "s",
-                fake->active_uuid.data(), "State", "u", fake->active_state, "Ip4Config", "o",
-                fake->ipv4_path.data(), "Default", "b", 0);
-        }
-
-        if (member == "GetSettings" && path == PROFILE) {
-            if (fake->deny_settings) {
+            ++fake->connection_details_reads;
+            if (fake->deny_active_properties) {
                 return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
             }
 
-            return sd_bus_reply_method_return(
-                call, "a{sa{sv}}", 2, "connection", 1, "uuid", "s", PROFILE_UUID.data(),
-                "802-11-wireless", 2, "mode", "s", "infrastructure", "ssid", "ay", 7, 'h', 'o', 'p',
-                fake->binary_ssid ? 0 : '-', 'd', 'e', fake->wrong_profile_ssid ? 'x' : 'v');
-        }
-
-        if (member == "GetConnectionByUuid") {
-            const char* uuid = nullptr;
-            sd_bus_message_read(call, "s", &uuid);
-            if (fake->fail_lookup) {
-                return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+            if (fake->disconnect_during_verification) {
+                fake->emit({DISCONNECTED});
             }
 
-            if (fake->profile_exists && uuid == PROFILE_UUID) {
-                return sd_bus_reply_method_return(call, "o", PROFILE.data());
+            if (fake->replace_during_verification) {
+                fake->active_path = OTHER_ACTIVE;
             }
 
-            return sd_bus_reply_method_errorf(
-                call, "org.freedesktop.NetworkManager.Settings.InvalidConnection", "No profile");
+            const char* uuid = fake->wrong_uuid ? "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+                                                : fake->profile_uuids.back().c_str();
+            return sd_bus_reply_method_return(call, "a{sv}", 5, "Connection", "o",
+                                              fake->active_profile.data(), "Uuid", "s", uuid,
+                                              "State", "u", fake->active_state, "Ip4Config", "o",
+                                              fake->ipv4_path.data(), "Default", "b", 0);
         }
 
         if (member == "Update2" && path == PROFILE) {
@@ -255,51 +268,9 @@ class FakeNetworkManager {
             return sd_bus_reply_method_return(call, "v", "u", type);
         }
 
-        if (property == "State") {
-            return sd_bus_reply_method_return(call, "v", "u", device_state);
-        }
-
-        if (property == "ActiveConnection") {
-            const std::string_view active = active_profile == "/" ? "/" : active_path;
-            return sd_bus_reply_method_return(call, "v", "o", active.data());
-        }
-
-        if (property == "Connection" && path == ACTIVE) {
-            const int result = sd_bus_reply_method_return(call, "v", "o", active_profile.data());
-            if (replace_after_lookup) {
-                active_profile = OTHER_PROFILE;
-                emit({NM_DEVICE_STATE_ACTIVATED});
-            }
-
-            return result;
-        }
-
-        if (property == "ActiveAccessPoint" && path == WIFI_DEVICE) {
-            return sd_bus_reply_method_return(call, "v", "o", ACCESS_POINT.data());
-        }
-
-        if (property == "Ssid" && path == ACCESS_POINT) {
-            return sd_bus_reply_method_return(call, "v", "ay", 7, 'h', 'o', 'p',
-                                              binary_ssid ? 0 : '-', 'd', 'e',
-                                              wrong_ap_ssid ? 'x' : 'v');
-        }
-
-        if (property == "AddressData" && path == IP4) {
-            if (disconnect_during_verification) {
-                emit({DISCONNECTED});
-            }
-
-            if (replace_after_address) {
-                active_path = OTHER_ACTIVE;
-            }
-
-            if (address.empty()) {
-                return sd_bus_reply_method_return(call, "v", "aa{sv}", 0);
-            }
-
-            return sd_bus_reply_method_return(call, "v", "aa{sv}", 2, 1, "address", "s",
-                                              "169.254.3.4", 2, "prefix", "u", 24U, "address", "s",
-                                              address.data());
+        if (property == "ActiveConnection" && path == WIFI_DEVICE) {
+            ++active_path_reads;
+            return sd_bus_reply_method_return(call, "v", "o", active_path.data());
         }
 
         return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_PROPERTY, "Not faked");
@@ -308,7 +279,11 @@ class FakeNetworkManager {
     int activate(sd_bus_message* call) {
         const char* device = nullptr;
         const char* access_point = nullptr;
-        sd_bus_message_skip(call, "a{sa{sv}}");
+        auto& uuid = profile_uuids.emplace_back();
+        if (read_profile_uuid(call, uuid) < 0 || uuid.empty()) {
+            return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_INVALID_ARGS, "Missing UUID");
+        }
+
         sd_bus_message_read(call, "oo", &device, &access_point);
         activated_device = device;
 
@@ -331,14 +306,10 @@ class FakeNetworkManager {
         }
 
         profile_exists = true;
-        if (active_profile == "/") {
-            active_profile = PROFILE;
-        }
-
         const int result =
             sd_bus_reply_method_return(call, "ooa{sv}", PROFILE.data(), ACTIVE.data(), 0);
 
-        // The reply goes out first, as NetworkManager does.
+        // Deliver the activation paths before the simulated device state changes.
         for (const StateChange& change : states_after_activation) {
             emit(change);
         }
@@ -347,9 +318,9 @@ class FakeNetworkManager {
     }
 
     int m_fd;
+    std::atomic<bool> m_stop = false;
     sd_bus* m_bus = nullptr;
     std::thread m_thread;
-    std::atomic<bool> m_stop = false;
     std::mutex m_mutex;
     struct Queued {
         StateChange change;
@@ -364,9 +335,7 @@ struct Outcome {
     bool reported = false;
     std::optional<ResultCode> failure;
     bool reported_from_inside_the_call = false;
-    /** The lookup failure was invoked instead of the completion. */
-    bool lookup_failed = false;
-    std::optional<ResultCode> cleanup;
+    bool unresolved = false;
     bool profile_deleted_first = false;
 };
 
@@ -386,9 +355,9 @@ class NetworkManagerTest : public ::testing::Test {
         sd_event_unref(m_event);
     }
 
-    /** Start the fake with the settings the test chose, then create the adapter. */
+    /** Start the fake asynchronously before the adapter performs its blocking lookup. */
     void create() {
-        fake->start();
+        fake->start_async();
         ASSERT_GE(sd_event_new(&m_event), 0);
         ASSERT_GE(sd_bus_new(&m_bus), 0);
         ASSERT_GE(sd_bus_set_fd(m_bus, m_client_fd, m_client_fd), 0);
@@ -400,27 +369,11 @@ class NetworkManagerTest : public ::testing::Test {
         create_error = error;
     }
 
-    Outcome start_and_wait(std::string ssid = "hop-dev") {
-        return run([this, &ssid](auto callbacks) {
-            return adapter->start_async(
-                ACTIVATION,
-                {std::move(ssid), PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
-                std::move(callbacks));
-        });
-    }
-
-    Outcome find_outcome_and_wait(std::optional<ResultCode> cleanup = {}) {
-        return run([this, cleanup](auto callbacks) {
-            return adapter->find_outcome_async(ACTIVATION, std::move(callbacks), cleanup);
-        });
-    }
-
     std::unique_ptr<FakeNetworkManager> fake;
     std::unique_ptr<NetworkManager> adapter;
     int create_error = 0;
-    bool disconnect_before_delete = false;
 
-    /** Dispatch bus events until the request finishes or the deadline passes. */
+    /** Run the event loop for up to one second and return whether the predicate is true. */
     template <typename Predicate> bool wait_until(Predicate done) {
         const auto deadline = std::chrono::steady_clock::now() + 1s;
         while (!done() && std::chrono::steady_clock::now() < deadline) {
@@ -429,9 +382,8 @@ class NetworkManagerTest : public ::testing::Test {
         return done();
     }
 
-  private:
-    /** Make the request and run the loop until the completion arrives or a second passes. */
-    template <typename Request> Outcome run(Request request) {
+    /** Start Wi-Fi asynchronously and pump the loop for up to one second awaiting the result. */
+    Outcome start_and_wait(std::string ssid = "hop-dev") {
         Outcome outcome;
         bool returned = false;
 
@@ -444,18 +396,13 @@ class NetworkManagerTest : public ::testing::Test {
             },
             [&] {
                 outcome.reported = true;
-                outcome.lookup_failed = true;
+                outcome.unresolved = true;
                 outcome.reported_from_inside_the_call = !returned;
             },
-            [&](ResultCode code) {
-                EXPECT_FALSE(fake->deleted);
-                outcome.cleanup = code;
-                if (disconnect_before_delete) {
-                    sd_bus_close(m_bus);
-                }
-            },
         };
-        const bool sent = request(std::move(callbacks));
+        const bool sent = adapter->start_async(
+            {std::move(ssid), PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
+            std::move(callbacks));
         returned = true;
         EXPECT_TRUE(sent);
 
@@ -464,6 +411,7 @@ class NetworkManagerTest : public ::testing::Test {
         return outcome;
     }
 
+  private:
     int m_client_fd = -1;
     sd_event* m_event = nullptr;
     sd_bus* m_bus = nullptr;
@@ -471,16 +419,20 @@ class NetworkManagerTest : public ::testing::Test {
 
 } // namespace
 
-TEST_F(NetworkManagerTest, ASecondRequestCannotCancelAPendingLookup) {
+TEST_F(NetworkManagerTest, ASecondRequestCannotCancelAPendingActivation) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
     create();
     ASSERT_NE(adapter, nullptr);
-    bool interrupted = false;
-    ASSERT_TRUE(adapter->find_outcome_async(
-        ACTIVATION, {[&](auto code) { interrupted = code == ResultCode::Interrupted; },
-                     [] { ADD_FAILURE(); }}));
-    EXPECT_FALSE(adapter->find_outcome_async(ACTIVATION,
-                                             {[](auto) { ADD_FAILURE(); }, [] { ADD_FAILURE(); }}));
-    EXPECT_TRUE(wait_until([&] { return interrupted; }));
+    bool completed = false;
+    const auto start_async = [&](auto on_complete) {
+        return adapter->start_async(
+            {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
+            {on_complete, [] { ADD_FAILURE(); }});
+    };
+
+    ASSERT_TRUE(start_async([&](auto failure) { completed = !failure; }));
+    EXPECT_FALSE(start_async([](auto) { ADD_FAILURE(); }));
+    EXPECT_TRUE(wait_until([&] { return completed; }));
 }
 
 TEST_F(NetworkManagerTest, RejectsAmbiguousDevicesWithoutTouchingTheActiveProfile) {
@@ -516,10 +468,7 @@ TEST_F(NetworkManagerTest, FailsWithoutWifiDevice) {
     EXPECT_EQ(create_error, -ENODEV);
 }
 
-/**
- * The first request for secrets only loads the stored passphrase. Association then takes longer
- * than the grace period for secrets, as it does on a real network, and must still succeed.
- */
+/** A brief NEED_AUTH must not abort an association that outlasts the password grace period. */
 TEST_F(NetworkManagerTest, SavesProfileAfterActivation) {
     fake->states_after_activation = {{NM_DEVICE_STATE_PREPARE},
                                      {CONFIG},
@@ -527,8 +476,8 @@ TEST_F(NetworkManagerTest, SavesProfileAfterActivation) {
                                      {NM_DEVICE_STATE_PREPARE},
                                      {CONFIG}};
     create();
-    fake->send_state({IP_CONFIG}, 150ms);
-    fake->send_state({NM_DEVICE_STATE_ACTIVATED}, 160ms);
+    fake->send_state_async({IP_CONFIG}, 150ms);
+    fake->send_state_async({NM_DEVICE_STATE_ACTIVATED}, 160ms);
 
     const Outcome outcome = start_and_wait();
     fake->stop();
@@ -542,7 +491,7 @@ TEST_F(NetworkManagerTest, SavesProfileAfterActivation) {
     EXPECT_EQ(fake->persist, "memory");
 }
 
-/** A request for secrets that lasts means the access point rejected the passphrase. */
+/** A persistent NEED_AUTH must trigger deletion before reporting AuthenticationFailed. */
 TEST_F(NetworkManagerTest, ReportsRejectedPassphraseAfterDeletingProfile) {
     fake->states_after_activation = {
         {NM_DEVICE_STATE_PREPARE}, {CONFIG}, {NM_DEVICE_STATE_NEED_AUTH},
@@ -591,145 +540,34 @@ TEST_F(NetworkManagerTest, ReportsRefusedActivation) {
     EXPECT_FALSE(fake->deleted);
 }
 
-/** An in-memory profile does not survive a reboot. */
-TEST_F(NetworkManagerTest, ReportsMissingProfileAsInterrupted) {
-    create();
-
-    const Outcome outcome = find_outcome_and_wait();
-
-    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
-    EXPECT_FALSE(outcome.reported_from_inside_the_call);
-}
-
-TEST_F(NetworkManagerTest, DeniedDeletionRetainsTheFailureForRecovery) {
+TEST_F(NetworkManagerTest, DeniedDeletionDoesNotReportACompletedAttempt) {
     fake->deny_delete = true;
     fake->states_after_activation = {
         {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
     create();
     const auto outcome = start_and_wait();
     fake->stop();
-    EXPECT_TRUE(outcome.lookup_failed);
-    EXPECT_EQ(outcome.cleanup, ResultCode::NetworkNotFound);
+    EXPECT_TRUE(outcome.unresolved);
     EXPECT_TRUE(fake->profile_exists);
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
-TEST_F(NetworkManagerTest, UnsentDeletionLeavesTheCandidateForRecovery) {
-    fake->states_after_activation = {
-        {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
-    create();
-    disconnect_before_delete = true;
-
-    const auto outcome = start_and_wait();
-    fake->stop();
-
-    EXPECT_TRUE(outcome.lookup_failed);
-    EXPECT_EQ(outcome.cleanup, ResultCode::NetworkNotFound);
-    EXPECT_TRUE(fake->profile_exists);
-    EXPECT_FALSE(fake->deleted);
-}
-
-TEST_F(NetworkManagerTest, PendingDeletionNeverPromotesAnActiveCandidate) {
-    fake->profile_exists = true;
-    fake->active_profile = PROFILE;
-    fake->device_state = NM_DEVICE_STATE_ACTIVATED;
-    create();
-    const auto outcome = find_outcome_and_wait(ResultCode::Timeout);
-    EXPECT_EQ(outcome.failure, ResultCode::Timeout);
-    EXPECT_FALSE(outcome.cleanup);
-    EXPECT_TRUE(outcome.profile_deleted_first);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
-TEST_F(NetworkManagerTest, MissingCandidateCompletesPendingDeletion) {
-    create();
-    const auto outcome = find_outcome_and_wait(ResultCode::Timeout);
-    EXPECT_EQ(outcome.failure, ResultCode::Timeout);
-    EXPECT_FALSE(fake->deleted);
-}
-
-TEST_F(NetworkManagerTest, ReportsFailedLookupInsteadOfOutcome) {
-    fake->fail_lookup = true;
-    create();
-
-    const Outcome outcome = find_outcome_and_wait();
-
-    EXPECT_TRUE(outcome.lookup_failed);
-    EXPECT_FALSE(outcome.reported_from_inside_the_call);
-    EXPECT_FALSE(fake->deleted);
-}
-
-/** The daemon may have stopped after the device connected but before the profile was saved. */
-TEST_F(NetworkManagerTest, FindsActivatedConnectionAndSavesIt) {
-    fake->profile_exists = true;
-    fake->device_state = NM_DEVICE_STATE_ACTIVATED;
-    fake->active_profile = PROFILE;
-    create();
-
-    const Outcome outcome = find_outcome_and_wait();
-
-    EXPECT_EQ(outcome.failure, std::nullopt);
-    EXPECT_FALSE(outcome.reported_from_inside_the_call);
-    EXPECT_TRUE(fake->saved_to_disk);
-}
-
-TEST_F(NetworkManagerTest, WaitsForConnectionStillInProgress) {
-    fake->profile_exists = true;
-    fake->device_state = CONFIG;
-    fake->active_profile = PROFILE;
-    create();
-
-    fake->send_state({NM_DEVICE_STATE_ACTIVATED}, 20ms);
-
-    const Outcome outcome = find_outcome_and_wait();
-
-    EXPECT_EQ(outcome.failure, std::nullopt);
-    EXPECT_TRUE(fake->saved_to_disk);
-}
-
-TEST_F(NetworkManagerTest, ReportsRejectedPassphraseAfterRestart) {
-    fake->profile_exists = true;
-    fake->device_state = NM_DEVICE_STATE_NEED_AUTH;
-    fake->active_profile = PROFILE;
-    create();
-
-    const Outcome outcome = find_outcome_and_wait();
-
-    EXPECT_EQ(outcome.failure, ResultCode::AuthenticationFailed);
-    EXPECT_TRUE(outcome.profile_deleted_first);
-}
-
-/** Another profile took the device, so the attempt can no longer succeed. */
-TEST_F(NetworkManagerTest, ReportsReplacedConnectionAsInterrupted) {
-    fake->profile_exists = true;
-    fake->device_state = NM_DEVICE_STATE_ACTIVATED;
-    fake->active_profile = OTHER_PROFILE;
-    create();
-
-    const Outcome outcome = find_outcome_and_wait();
-
-    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
-    EXPECT_TRUE(outcome.profile_deleted_first);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
-TEST_F(NetworkManagerTest, PreservesEmbeddedZerosInTheSsid) {
-    fake->binary_ssid = true;
+TEST_F(NetworkManagerTest, AcceptsAnSsidWithEmbeddedZeros) {
     fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
     create();
 
     const auto outcome = start_and_wait(std::string("hop\0dev", 7));
-    EXPECT_FALSE(outcome.lookup_failed);
+    EXPECT_FALSE(outcome.unresolved);
     EXPECT_FALSE(outcome.failure);
     EXPECT_TRUE(fake->saved_to_disk);
 }
 
 TEST_F(NetworkManagerTest, DoesNotWriteOrDeleteAReusedPathWithAnotherUuid) {
-    fake->active_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    fake->wrong_uuid = true;
     fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
     create();
 
-    EXPECT_TRUE(start_and_wait().lookup_failed);
+    EXPECT_TRUE(start_and_wait().unresolved);
     EXPECT_FALSE(fake->saved_to_disk);
     EXPECT_FALSE(fake->deleted);
 }
@@ -741,6 +579,20 @@ TEST_F(NetworkManagerTest, RejectsAnInactiveConnectionDespiteTheDeviceSignal) {
 
     EXPECT_EQ(start_and_wait().failure, ResultCode::Interrupted);
     EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, RepeatedActivationSignalDoesNotRestartVerification) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}, {NM_DEVICE_STATE_ACTIVATED}};
+    create();
+
+    const auto outcome = start_and_wait();
+    fake->stop();
+
+    EXPECT_FALSE(outcome.unresolved);
+    EXPECT_EQ(outcome.failure, std::nullopt);
+    EXPECT_EQ(fake->connection_details_reads, 1);
+    EXPECT_EQ(fake->active_path_reads, 1);
+    EXPECT_TRUE(fake->saved_to_disk);
 }
 
 TEST_F(NetworkManagerTest, CancelsPendingVerificationAfterDisconnect) {
@@ -766,55 +618,50 @@ TEST_F(NetworkManagerTest, RejectsActivationOfAnotherProfile) {
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
-TEST_F(NetworkManagerTest, RechecksTheProfileAfterRecoveryStartsWaiting) {
-    fake->profile_exists = true;
-    fake->device_state = CONFIG;
-    fake->active_profile = PROFILE;
-    fake->replace_after_lookup = true;
-    create();
-
-    const auto outcome = find_outcome_and_wait();
-    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
-    EXPECT_TRUE(outcome.profile_deleted_first);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
 TEST_F(NetworkManagerTest, RejectsAReplacedActivationOfTheSameProfile) {
     fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->replace_after_address = true;
+    fake->replace_during_verification = true;
     create();
 
     EXPECT_EQ(start_and_wait().failure, ResultCode::Interrupted);
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
-TEST_F(NetworkManagerTest, ChecksTheRequestedSsidEvenWhenProfileAndAccessPointAgree) {
-    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->wrong_profile_ssid = true;
-    fake->wrong_ap_ssid = true;
+TEST_F(NetworkManagerTest, GeneratesANewProfileUuidForEachRetry) {
+    fake->states_after_activation = {
+        {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
     create();
 
-    EXPECT_EQ(start_and_wait().failure, ResultCode::AssociationFailed);
-    EXPECT_FALSE(fake->saved_to_disk);
+    EXPECT_EQ(start_and_wait().failure, ResultCode::NetworkNotFound);
+    EXPECT_EQ(start_and_wait().failure, ResultCode::NetworkNotFound);
+    fake->stop();
+
+    ASSERT_EQ(fake->profile_uuids.size(), 2u);
+    EXPECT_NE(fake->profile_uuids[0], fake->profile_uuids[1]);
 }
 
-TEST_F(NetworkManagerTest, ComparesTheAccessPointWithTheRecoveredProfile) {
-    fake->profile_exists = true;
-    fake->device_state = NM_DEVICE_STATE_ACTIVATED;
-    fake->active_profile = PROFILE;
-    fake->wrong_ap_ssid = true;
+TEST_F(NetworkManagerTest, UsesTheProfileUuidSuppliedByThePiTool) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
     create();
+    bool completed = false;
+    ASSERT_TRUE(adapter->start_with_uuid_async(
+        {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0x4d, 0xef, 0x80, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc,
+         0xde},
+        {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
+        {[&](auto failure) { completed = !failure; }, [] { ADD_FAILURE(); }}));
+    ASSERT_TRUE(wait_until([&] { return completed; }));
+    fake->stop();
 
-    EXPECT_EQ(find_outcome_and_wait().failure, ResultCode::AssociationFailed);
-    EXPECT_FALSE(fake->saved_to_disk);
+    ASSERT_EQ(fake->profile_uuids.size(), 1u);
+    EXPECT_EQ(fake->profile_uuids.front(), "12345678-9abc-4def-8012-3456789abcde");
 }
 
-TEST_F(NetworkManagerTest, CannotVerifySettingsLeavesTheCandidateForRecovery) {
+TEST_F(NetworkManagerTest, DoesNotDeleteAnUnverifiedProfile) {
     fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->deny_settings = true;
+    fake->deny_active_properties = true;
     create();
 
-    EXPECT_TRUE(start_and_wait().lookup_failed);
+    EXPECT_TRUE(start_and_wait().unresolved);
     EXPECT_FALSE(fake->deleted);
     EXPECT_FALSE(fake->saved_to_disk);
 }
@@ -824,24 +671,8 @@ TEST_F(NetworkManagerTest, RejectsMissingIpConfiguration) {
     fake->ipv4_path = "/";
     create();
 
-    EXPECT_EQ(start_and_wait().failure, ResultCode::NoAddress);
-    EXPECT_FALSE(fake->saved_to_disk);
-}
-
-class UnusableAddressTest : public NetworkManagerTest,
-                            public testing::WithParamInterface<const char*> {};
-
-TEST_P(UnusableAddressTest, RejectsActivationWithoutUsableIPv4) {
-    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    fake->address = GetParam();
-    create();
-
     const auto outcome = start_and_wait();
     EXPECT_EQ(outcome.failure, ResultCode::NoAddress);
     EXPECT_TRUE(outcome.profile_deleted_first);
     EXPECT_FALSE(fake->saved_to_disk);
 }
-
-INSTANTIATE_TEST_SUITE_P(Wifi, UnusableAddressTest,
-                         testing::Values("", "0.0.0.0", "127.0.0.1", "169.254.1.2", "224.0.0.1",
-                                         "255.255.255.255", "bad"));

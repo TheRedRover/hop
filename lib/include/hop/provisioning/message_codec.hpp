@@ -19,24 +19,26 @@ inline constexpr std::size_t MAX_REQUEST_SIZE = 256;
 /** Fits every reply: the largest is a Result with a 64-bit attempt ID and error code. */
 inline constexpr std::size_t MAX_REPLY_SIZE = 64;
 
-/** Apply the supplied Wi-Fi settings. */
+/** Request a Wi-Fi connection with the supplied credentials. */
 struct Configure {
     AttemptId attempt_id;
     wifi::WifiCredentials credentials;
 
-    /** Check whether the supplied network settings are valid. */
+    /** Return true if both the SSID and the authentication settings are valid. */
     [[nodiscard]]
     bool is_valid() const noexcept {
         return wifi::is_valid_credentials(credentials);
     }
 
+    /** Compare the attempt ID and Wi-Fi credentials. */
     bool operator==(const Configure&) const = default;
 };
 
-/** Confirm receipt of a configuration. */
+/** The device accepted the attempt. The Wi-Fi outcome is still pending. */
 struct Accepted {
     AttemptId attempt_id;
 
+    /** Compare the accepted attempt IDs. */
     bool operator==(const Accepted&) const = default;
 };
 
@@ -45,6 +47,7 @@ struct Progress {
     AttemptId attempt_id;
     ProgressStage stage;
 
+    /** Compare the attempt ID and the reported stage. */
     bool operator==(const Progress&) const = default;
 };
 
@@ -53,20 +56,23 @@ struct Result {
     AttemptId attempt_id;
     std::optional<ResultCode> error_code;
 
+    /** Compare the attempt ID and the optional failure code. */
     bool operator==(const Result&) const = default;
 };
 
-/** Retrieve the outcome after reconnecting. */
+/** Query the progress or result of an attempt, including after a reconnect. */
 struct GetResult {
     AttemptId attempt_id;
 
+    /** Check whether both queries target the same attempt. */
     bool operator==(const GetResult&) const = default;
 };
 
-/** Confirm receipt of the final result. */
+/** Acknowledge a successful result so the device can close setup. */
 struct Acknowledge {
     AttemptId attempt_id;
 
+    /** Compare the acknowledged attempt IDs. */
     bool operator==(const Acknowledge&) const = default;
 };
 
@@ -75,26 +81,26 @@ struct Error {
     AttemptId attempt_id;
     ErrorCode code;
 
+    /** Compare the attempt ID and protocol error code. */
     bool operator==(const Error&) const = default;
 };
 
 /** Only these messages can be sent by a configurator. */
 using Request = std::variant<Configure, GetResult, Acknowledge>;
 
-/** Only replies can be queued for a configurator. */
+/** Messages the device can send to the configurator. */
 using Reply = std::variant<Accepted, Progress, Result, Error>;
 
-/** An owning message independent of the input buffer. */
-using Message = std::variant<Configure, Accepted, Progress, Result, GetResult, Acknowledge, Error>;
-
 /**
- * Decode exactly one provisioning message that matches the wire schema.
- *
- * @param input CBOR bytes for a single provisioning message.
- * @return An owning message, or std::nullopt for invalid input or trailing bytes.
+ * Decode exactly one request, copying any credentials out of the input buffer.
+ * Return std::nullopt for replies, malformed input or trailing bytes.
  */
 [[nodiscard]]
-std::optional<Message> decode(std::span<const std::uint8_t> input);
+std::optional<Request> decode_request(std::span<const std::uint8_t> input);
+
+/** Decode one reply, rejecting requests, malformed input and trailing bytes. */
+[[nodiscard]]
+std::optional<Reply> decode_reply(std::span<const std::uint8_t> input);
 
 /**
  * Encode a configuration request after validating its network settings.

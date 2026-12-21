@@ -6,19 +6,19 @@
 
 namespace hop::provisioning {
 
-/** Failure codes in Result messages. The configurator shows unknown ones as a generic failure. */
+/** Failure codes carried by Result. Unknown values still indicate failure. */
 enum class ResultCode : std::uint64_t {
-    /** The device restarted before the Wi-Fi connection finished. */
+    /** The expected activation was lost or did not match the device or profile. */
     Interrupted = 1,
-    /** The access point rejected the passphrase. */
+    /** Authentication failed or the device kept asking for credentials. */
     AuthenticationFailed = 2,
     /** No access point with the requested SSID was found. */
     NetworkNotFound = 3,
-    /** The device associated but did not obtain a usable IP address. */
+    /** The device could not obtain the required IP configuration. */
     NoAddress = 4,
     /** The attempt did not finish within the device's time limit. */
     Timeout = 5,
-    /** Association failed and NetworkManager gave no more specific reason. */
+    /** The connection attempt or profile save failed without a more specific code. */
     AssociationFailed = 6,
 };
 

@@ -84,8 +84,6 @@ std::string profile_name(const std::string& ssid, const char* uuid_text) {
 
 int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCredentials& credentials,
                             const ConnectionUuid& uuid) {
-    const auto& auth = std::get<hop::wifi::PersonalAuth>(credentials.auth);
-
     int result = sd_bus_message_sensitive(message);
     if (result < 0) {
         return result;
@@ -114,6 +112,7 @@ int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCreden
         return result;
     }
 
+    const auto& auth = credentials.auth;
     result = sd_bus_message_append(message, "{sa{sv}}", "802-11-wireless-security", 2, //
                                    "key-mgmt", "s", key_management(auth.security),     //
                                    "psk", "s", auth.passphrase.c_str());
@@ -121,7 +120,7 @@ int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCreden
         return result;
     }
 
-    // Activation succeeds only with an IPv4 address, so success means a usable network.
+    // Require IPv4 configuration even when IPv6 succeeds first.
     result = sd_bus_message_append(message, "{sa{sv}}", "ipv4", 2, //
                                    "method", "s", "auto",          //
                                    "may-fail", "b", 0);

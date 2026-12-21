@@ -6,7 +6,7 @@ using hop::daemon::wifi::result_for_device_failure;
 using hop::provisioning::ResultCode;
 using namespace hop::daemon::wifi::nm;
 
-/** A rejected passphrase arrives as missing secrets, because hopd runs no secret agent. */
+/** Map missing secrets to an authentication failure when no agent can provide a replacement. */
 TEST(FailureReason, ReportsMissingSecretsAsAuthenticationFailure) {
     EXPECT_EQ(result_for_device_failure(NM_DEVICE_STATE_REASON_NO_SECRETS),
               ResultCode::AuthenticationFailed);

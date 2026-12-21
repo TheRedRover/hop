@@ -7,13 +7,13 @@
 
 namespace hop::detail {
 
-/** Check that every byte is printable ASCII. */
+/** Return true if every byte is printable ASCII. Empty input also passes. */
 [[nodiscard]]
 constexpr bool is_printable_ascii(std::string_view value) noexcept {
     return std::ranges::all_of(value, [](char c) { return c >= ' ' && c <= '~'; });
 }
 
-/** Check the exact byte length and allowed characters. */
+/** Return true if the byte count matches and every byte belongs to the alphabet. */
 [[nodiscard]]
 constexpr bool matches_format(std::string_view value, std::size_t length,
                               std::string_view alphabet) noexcept {

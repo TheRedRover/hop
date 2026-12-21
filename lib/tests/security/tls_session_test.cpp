@@ -32,9 +32,10 @@ std::unique_ptr<TlsSession> make_session(TlsRole role, Outbox& outbox,
     return session;
 }
 
-/** A TLS 1.3 server that knows no PSK and proves itself with a self-signed certificate. */
+/** A TLS 1.3 test server that offers a self-signed certificate without a PSK. */
 class CertificateServer {
   public:
+    /** Prepare a certificate-only server with in-memory TLS input and output. */
     CertificateServer() {
         EVP_PKEY* key = EVP_EC_gen("P-256");
         X509* certificate = X509_new();

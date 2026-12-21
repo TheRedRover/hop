@@ -14,7 +14,7 @@ namespace {
 
 namespace kernel = hop::transport::ble::kernel;
 
-/** Wait until the socket reports one of the events, or return -ETIMEDOUT. */
+/** Wait for socket activity or an error. Return -ETIMEDOUT if the deadline expires. */
 int wait_for(int fd, short events, std::chrono::milliseconds timeout) {
     pollfd watched{fd, events, 0};
     const int ready = poll(&watched, 1, static_cast<int>(timeout.count()));
@@ -56,7 +56,7 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
     remote.l2_bdaddr = kernel::to_kernel(address);
     remote.l2_bdaddr_type = kernel::BDADDR_LE_PUBLIC;
 
-    // Low security, so the kernel never starts pairing.
+    // HOP authenticates the peer over TLS and does not require Bluetooth pairing.
     const kernel::bt_security security{kernel::BT_SECURITY_LOW, 0};
 
     if (setsockopt(fd, SOL_BLUETOOTH, kernel::BT_SECURITY, &security, sizeof(security)) < 0 ||
@@ -148,7 +148,7 @@ int L2capTransport::receive_packet(std::span<std::uint8_t> buffer,
         return -errno;
     }
 
-    // A packet socket reads 0 only after the peer has closed it. HOP never sends empty packets.
+    // HOP never sends empty packets, so treat a zero-length read as a disconnect.
     if (received == 0) {
         return -ECONNRESET;
     }

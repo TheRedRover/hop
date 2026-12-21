@@ -12,19 +12,17 @@
 namespace hop::daemon::ble {
 
 /**
- * Accepts configurator connections on the HOP L2CAP channel.
+ * Accept one configurator at a time on the HOP L2CAP channel.
  *
- * Listens on an LE L2CAP connection-oriented channel at the fixed PSM without link security,
- * so the kernel never starts pairing. Each accepted socket goes to a new Connection, which
- * passes its requests to the handler. Only one connection is served at a time: a configurator
- * that arrives while another is connected is closed at once, so replies always reach the
- * configurator that is connected.
+ * The listener rejects additional peers while the current socket is open.
+ * Each new connection authenticates the configurator through TLS.
  */
 class Listener {
   public:
     /**
-     * Bind and listen on the PSM and watch the socket on the event loop.
+     * Bind the PSM and arrange for asynchronous connection handling on the event loop.
      *
+     * @param event Borrowed loop that dispatches incoming connections.
      * @param key The device ID and setup secret that key every TLS session. Must outlive the
      *            listener.
      * @param handler Receives the requests of every connection. Must outlive the listener.
@@ -37,20 +35,25 @@ class Listener {
 
     Listener(const Listener&) = delete;
     Listener& operator=(const Listener&) = delete;
+
+    /** Stop accepting peers and release the current connection. */
     ~Listener() = default;
 
   private:
+    /** Borrow the loop, device key and handler shared by incoming connections. */
     Listener(sd_event* event, const security::DeviceKey& key,
              provisioning::RequestHandler& handler);
 
-    /** The listening socket has a pending connection: hand it to a Connection or close it. */
+    /** Accept one peer for an asynchronous TLS handshake or reject it if busy. */
     void on_incoming(int fd);
 
     sd_event* m_event;
     const security::DeviceKey& m_key;
     provisioning::RequestHandler& m_handler;
+
     /** Owns the listening socket. */
     event::Source m_listening;
+
     /** The latest connection. It may already be closed; the next accepted one replaces it. */
     std::shared_ptr<Connection> m_connection;
 };

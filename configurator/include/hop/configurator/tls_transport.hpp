@@ -21,7 +21,9 @@ class TlsTransport final : public Transport {
     /**
      * Run the TLS handshake with the device over the channel.
      *
+     * @param channel Transport owned by the TLS session wrapper.
      * @param key The ID and setup secret of the device.
+     * @param timeout Total receive budget for the handshake.
      * @param error Set to -EPROTO if the handshake fails, for example with a wrong secret,
      *              -ETIMEDOUT if the device does not finish it in time, or the channel error.
      */
@@ -30,9 +32,11 @@ class TlsTransport final : public Transport {
                                                 const security::DeviceKey& key,
                                                 std::chrono::milliseconds timeout, int& error);
 
+    /** Encrypt and send one plaintext packet as a single TLS record. */
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
 
+    /** Wait for one decrypted record using a single deadline across all fragments. */
     [[nodiscard]]
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout) override;
 
@@ -50,6 +54,7 @@ class TlsTransport final : public Transport {
     static constexpr std::size_t MAX_PLAINTEXT_SIZE = 16 * 1024;
     using Deadline = std::chrono::steady_clock::time_point;
 
+    /** Take ownership of the channel and reserve space for one incoming packet. */
     explicit TlsTransport(std::unique_ptr<Transport> channel);
 
     /** Wait for one packet from the device and pass it to the session. */

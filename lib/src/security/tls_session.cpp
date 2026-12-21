@@ -15,6 +15,7 @@ constexpr unsigned char CIPHER_ID[] = {0x13, 0x01};
 
 /** Frees a BIO that no SSL object owns yet. */
 struct BioFree {
+    /** Release a BIO before ownership passes to SSL. */
     void operator()(BIO* bio) const noexcept {
         BIO_free(bio);
     }
@@ -22,6 +23,7 @@ struct BioFree {
 
 /** Frees an SSL_SESSION that has not been handed to OpenSSL yet. */
 struct SessionFree {
+    /** Drop the local session reference. */
     void operator()(SSL_SESSION* session) const noexcept {
         SSL_SESSION_free(session);
     }
@@ -157,7 +159,7 @@ int TlsSession::send(std::span<const std::uint8_t> message) {
         return -EPROTO;
     }
 
-    // A memory BIO never blocks, so the whole message goes into one record.
+    // HOP limits each message to one record. Require OpenSSL to accept all bytes in one call.
     clear_stale_errors();
     const int written = SSL_write(m_ssl.get(), message.data(), static_cast<int>(message.size()));
     if (written != static_cast<int>(message.size())) {

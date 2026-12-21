@@ -18,13 +18,17 @@ using hop::daemon::provisioning::Session;
 /** Confirm a complete Configure received through the daemon's real TLS reader. */
 class EchoHandler final : public hop::daemon::provisioning::RequestHandler {
   public:
-    void handle_configure(Configure request, std::weak_ptr<Session> peer) override {
+    /** Echo the received attempt ID in an Accepted reply. */
+    void handle_configure(const Configure& request, std::weak_ptr<Session> peer) override {
         if (auto session = peer.lock()) {
             session->send(Accepted{request.attempt_id});
         }
     }
 
+    /** Ignore queries because this exchange ends at Accepted. */
     void handle_get_result(GetResult, std::weak_ptr<Session>) override {}
+
+    /** Ignore acknowledgements because this peer never sends a result. */
     void handle_acknowledge(Acknowledge, std::weak_ptr<Session>) override {}
 };
 

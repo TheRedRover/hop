@@ -22,16 +22,13 @@ int get_type(sd_bus*, const char*, const char*, const char*, sd_bus_message* rep
     return sd_bus_message_append(reply, "s", "peripheral");
 }
 
-/**
- * Ask BlueZ for the General Discoverable flag on this advertisement only. Without it the
- * packet is empty unless the whole adapter is discoverable, and many scanners skip it.
- */
+/** Request general discoverability for this advertisement without changing the adapter setting. */
 int get_discoverable(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*,
                      sd_bus_error*) {
     return sd_bus_message_append(reply, "b", 1);
 }
 
-/** Report whether the interfaces of one object, a{sa{sv}}, include the advertising manager. */
+/** Set found if this object exposes the advertising manager. Return a negative error on failure. */
 int can_advertise(sd_bus_message* reply, bool& found) {
     return dbus::for_each_entry(reply, "sa{sv}", [&] {
         const char* interface = nullptr;
@@ -52,6 +49,7 @@ int can_advertise(sd_bus_message* reply, bool& found) {
  * Find the adapter for advertising in a GetManagedObjects reply. With several adapters the
  * lowest path wins, so hci0 is preferred and the choice does not depend on reply order.
  *
+ * @param reply BlueZ object list from the asynchronous lookup.
  * @param adapter Receives the object path, or stays empty if no adapter can advertise.
  */
 int find_adapter(sd_bus_message* reply, std::string& adapter) {

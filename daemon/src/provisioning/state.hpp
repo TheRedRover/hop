@@ -3,56 +3,51 @@
 
 #include "hop/provisioning/attempt_id.hpp"
 #include "hop/provisioning/result_code.hpp"
-#include "wifi/activation_id.hpp"
 #include <variant>
 
 namespace hop::daemon::provisioning {
 
 /** No attempt has been recorded. */
 struct IdleState {
+    /** All idle states represent the absence of an attempt. */
     bool operator==(const IdleState&) const = default;
 };
 
-/** The latest attempt failed. Its ID cannot be reused. */
+/** The latest attempt failed. The next Configure must use a different ID. */
 struct FailedState {
     hop::provisioning::AttemptId id;
     hop::provisioning::ResultCode code;
 
+    /** Compare both the attempt ID and the reason it failed. */
     bool operator==(const FailedState&) const = default;
 };
 
-/** An attempt was accepted. The Wi-Fi connection with this profile UUID may be in progress. */
+/** Wi-Fi is connecting for the accepted attempt. */
 struct StartingState {
-    wifi::ActivationId activation;
+    hop::provisioning::AttemptId id;
 
+    /** Check whether the same attempt is connecting. */
     bool operator==(const StartingState&) const = default;
-};
-
-/** A failed attempt whose candidate must be removed before its result is published. */
-struct CleanupState {
-    wifi::ActivationId activation;
-    hop::provisioning::ResultCode code;
-
-    bool operator==(const CleanupState&) const = default;
 };
 
 /** The Wi-Fi connection succeeded. The configurator has yet to acknowledge it. */
 struct ConfiguredState {
     hop::provisioning::AttemptId id;
 
+    /** Check whether the same attempt awaits acknowledgement. */
     bool operator==(const ConfiguredState&) const = default;
 };
 
-/** The configurator acknowledged success. Setup stays closed on later boots. */
+/** The configurator acknowledged success. The service can now mark setup complete. */
 struct CompletedState {
     hop::provisioning::AttemptId id;
 
+    /** Compare the acknowledged attempt IDs. */
     bool operator==(const CompletedState&) const = default;
 };
 
-/** The durable provisioning state. It never contains credentials. */
-using State = std::variant<IdleState, FailedState, StartingState, CleanupState, ConfiguredState,
-                           CompletedState>;
+/** Only the current process remembers attempts. Credentials never enter the machine. */
+using State = std::variant<IdleState, FailedState, StartingState, ConfiguredState, CompletedState>;
 
 } // namespace hop::daemon::provisioning
 

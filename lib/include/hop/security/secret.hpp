@@ -21,16 +21,24 @@ class Secret {
   public:
     /** Allocate the given number of zero bytes. */
     explicit Secret(std::size_t size = 0);
+
+    /** Wipe the owned bytes before freeing the allocation. */
     ~Secret();
 
+    /** Transfer the allocation without copying its contents. */
     Secret(Secret&& other) noexcept;
+
+    /** Wipe the previous secret before taking ownership of the new one. */
     Secret& operator=(Secret&& other) noexcept;
+
     Secret(const Secret&) = delete;
     Secret& operator=(const Secret&) = delete;
 
+    /** Borrow writable storage to fill the secret in place. */
     [[nodiscard]]
     std::span<std::uint8_t> bytes() noexcept;
 
+    /** Borrow the secret bytes without making another copy. */
     [[nodiscard]]
     std::span<const std::uint8_t> bytes() const noexcept;
 

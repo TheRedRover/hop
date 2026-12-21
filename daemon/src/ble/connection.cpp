@@ -8,7 +8,6 @@
 #include <cerrno>
 #include <span>
 #include <sys/socket.h>
-#include <utility>
 #include <variant>
 
 namespace hop::daemon::ble {
@@ -19,8 +18,8 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd, std::siz
                                                ConnectionTimeouts timeouts) {
     std::shared_ptr<Connection> connection(
         new Connection(handler, receive_mtu, send_mtu, timeouts));
-    error = watch_socket(event, connection->m_source.put(), fd,
-                         event::io_handler<&Connection::on_readable>, connection.get());
+    error = watch_socket_async(event, connection->m_source.put(), fd,
+                               event::io_handler<&Connection::on_readable>, connection.get());
     if (error < 0) {
         return nullptr;
     }
@@ -100,7 +99,7 @@ void Connection::on_readable(int fd) {
         return;
     }
 
-    restart_idle_timer();
+    restart_idle_timer_async();
     m_tls->receive(std::span(m_buffer.data(), length));
 
     if (!m_authenticated) {
@@ -116,7 +115,7 @@ void Connection::on_readable(int fd) {
         }
 
         m_authenticated = true;
-        restart_idle_timer();
+        restart_idle_timer_async();
         log::message(LOG_INFO, "Configurator authenticated");
     }
 
@@ -125,7 +124,7 @@ void Connection::on_readable(int fd) {
 
 void Connection::read_messages() {
     std::array<std::uint8_t, hop::provisioning::MAX_REQUEST_SIZE> plaintext{};
-    // A request may close the connection, so stop then.
+    // Sending a reply can close the socket. Check the watch before reading another record.
     while (m_source) {
         const int length = m_tls->read(plaintext);
         if (length == 0) {
@@ -145,17 +144,17 @@ void Connection::read_messages() {
         }
 
         const auto size = static_cast<std::size_t>(length);
-        auto message = hop::provisioning::decode(std::span(plaintext.data(), size));
+        const auto request = hop::provisioning::decode_request(std::span(plaintext.data(), size));
         // The message may hold a Wi-Fi password.
         security::wipe_memory(plaintext.data(), size);
 
-        if (!message) {
-            log::message(LOG_WARNING, "Closed the connection: the record is not a valid message");
+        if (!request) {
+            log::message(LOG_WARNING, "Closed the connection: the record is not a valid request");
             close();
             return;
         }
 
-        dispatch(std::move(*message));
+        dispatch(*request);
     }
 }
 
@@ -164,7 +163,7 @@ int Connection::send_packet(std::span<const std::uint8_t> packet) {
         return -ENOTCONN;
     }
 
-    // Packets are small, so a full send queue means the peer stopped reading.
+    // A TLS flight may fill the queue. Close on backpressure to avoid blocking the event loop.
     const int fd = sd_event_source_get_io_fd(m_source.get());
     const auto length = static_cast<ssize_t>(packet.size());
     if (::send(fd, packet.data(), packet.size(), MSG_DONTWAIT | MSG_NOSIGNAL) != length) {
@@ -174,7 +173,7 @@ int Connection::send_packet(std::span<const std::uint8_t> packet) {
         return error;
     }
 
-    restart_idle_timer();
+    restart_idle_timer_async();
     return 0;
 }
 
@@ -182,7 +181,7 @@ std::size_t Connection::max_packet_size() const {
     return m_send_mtu;
 }
 
-void Connection::restart_idle_timer() {
+void Connection::restart_idle_timer_async() {
     // The handshake keeps its own deadline, so a slow trickle of packets cannot extend it.
     if (!m_authenticated || !m_timer) {
         return;
@@ -205,25 +204,21 @@ void Connection::on_timeout() {
     close();
 }
 
-void Connection::dispatch(hop::provisioning::Message message) {
+void Connection::dispatch(const hop::provisioning::Request& request) {
     const auto handle = hop::detail::Overloaded{
-        [this](hop::provisioning::Configure& request) {
-            m_handler.handle_configure(std::move(request), weak_from_this());
+        [this](const hop::provisioning::Configure& configure) {
+            m_handler.handle_configure(configure, weak_from_this());
         },
-        [this](hop::provisioning::GetResult& query) {
+        [this](const hop::provisioning::GetResult& query) {
             m_handler.handle_get_result(query, weak_from_this());
         },
-        [this](hop::provisioning::Acknowledge& ack) {
+        [this](const hop::provisioning::Acknowledge& ack) {
             m_handler.handle_acknowledge(ack, weak_from_this());
-        },
-        [this](auto&) {
-            log::message(LOG_WARNING, "Closed the connection: the message is not a request");
-            close();
         },
     };
 
-    // Route each request to its handler and close the connection if the peer sent a reply.
-    std::visit(handle, message);
+    // Route the decoded request to its protocol handler.
+    std::visit(handle, request);
 }
 
 void Connection::close() {

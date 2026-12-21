@@ -12,10 +12,10 @@ TEST(CodeNames, FormatsKnownAndUnknownCodes) {
     EXPECT_EQ(to_string(ResultCode::AuthenticationFailed), "AuthenticationFailed");
     EXPECT_EQ(to_string(static_cast<ResultCode>(0)), "Unknown");
 
-    EXPECT_EQ(to_string(ErrorCode::StorageWriteFailed), "StorageWriteFailed");
+    EXPECT_EQ(to_string(ErrorCode::UnknownAttempt), "UnknownAttempt");
     EXPECT_EQ(to_string(static_cast<ErrorCode>(0)), "Unknown");
 
-    EXPECT_EQ(to_string(ProgressStage::CleaningUp), "CleaningUp");
+    EXPECT_EQ(to_string(ProgressStage::Connecting), "Connecting");
     EXPECT_EQ(to_string(ProgressStage::ObtainingAddress), "ObtainingAddress");
     EXPECT_EQ(to_string(static_cast<ProgressStage>(0)), "Unknown");
 }

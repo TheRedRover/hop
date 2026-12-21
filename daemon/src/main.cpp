@@ -5,8 +5,8 @@
 #include "hop/security/device_key.hpp"
 #include "hop/security/setup_secret.hpp"
 #include "hop/transport/ble/local_name.hpp"
+#include "provisioning/completion_flag.hpp"
 #include "provisioning/controller.hpp"
-#include "storage/file_store.hpp"
 #include "wifi/network_manager.hpp"
 #include <cerrno>
 #include <cstdlib>
@@ -49,35 +49,39 @@ std::optional<hop::security::Secret> read_configured_setup_secret(int& error) {
     return hop::security::read_setup_secret(path.c_str(), error);
 }
 
-/** Find the state file in $STATE_DIRECTORY. systemd sets the variable. */
-std::optional<std::filesystem::path> find_state_file() {
-    const char* directory = std::getenv("STATE_DIRECTORY");
-    if (!directory) {
-        return std::nullopt;
-    }
-
-    return std::filesystem::path(directory) / "state";
-}
+using hop::daemon::provisioning::CompletionFlag;
 
 /** Stops the event loop with the status that setup finished with. */
 class LoopService final : public hop::daemon::provisioning::Service {
   public:
-    explicit LoopService(sd_event* event) : m_event(event) {}
+    /** Borrow the loop and the flag that records successful setup. */
+    LoopService(sd_event* event, const CompletionFlag& flag) : m_event(event), m_flag(flag) {}
 
-    void finish_with_success() override {
+    /** Persist the acknowledgement before requesting a successful event loop exit. */
+    void complete_setup() override {
+        const int error = m_flag.create();
+        if (error < 0) {
+            hop::log::failure("Cannot create the setup completion flag: ", error);
+            finish_with_failure();
+            return;
+        }
+
         sd_event_exit(m_event, EXIT_SUCCESS);
     }
 
+    /** Request a failed exit from the event loop. */
     void finish_with_failure() override {
         sd_event_exit(m_event, EXIT_FAILURE);
     }
 
   private:
     sd_event* m_event;
+    const CompletionFlag& m_flag;
 };
 
 /** Release the event loop. */
 struct EventReleaser {
+    /** Drop the owned event loop reference. */
     void operator()(sd_event* event) const noexcept {
         sd_event_unref(event);
     }
@@ -87,6 +91,7 @@ using EventPtr = std::unique_ptr<sd_event, EventReleaser>;
 
 /** Flush pending messages and close the bus. */
 struct BusCloser {
+    /** Flush outgoing messages before closing the system bus. */
     void operator()(sd_bus* bus) const noexcept {
         sd_bus_flush_close_unref(bus);
     }
@@ -94,20 +99,16 @@ struct BusCloser {
 
 using BusPtr = std::unique_ptr<sd_bus, BusCloser>;
 
-/**
- * Everything hopd runs, in dependency order. Each member uses only members declared above it,
- * and members are destroyed from the bottom up, so no member outlives what it refers to.
- */
+/** Daemon resources in dependency order. Destruction releases each user before its dependencies. */
 struct Daemon {
     /** Keys every TLS session. */
     hop::security::DeviceKey device_key;
     EventPtr event;
     /** Closed before the loop is released. */
     BusPtr bus;
-    std::unique_ptr<hop::daemon::storage::FileStore> store;
     /** Stops the loop. */
     std::unique_ptr<LoopService> service;
-    /** Uses the bus, the loop, the store and the service. */
+    /** Uses the bus, the loop and the service. */
     std::unique_ptr<hop::daemon::provisioning::Controller> controller;
     /** Uses the setup secret and passes requests to the controller. */
     std::unique_ptr<hop::daemon::ble::Listener> listener;
@@ -116,7 +117,7 @@ struct Daemon {
 
 } // namespace
 
-/** Run hopd until systemd or the user stops it. */
+/** Skip completed setup or run until acknowledgement, shutdown or failure. */
 int main() {
     const auto device_id = read_configured_device_id();
     if (!device_id) {
@@ -133,10 +134,22 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    const auto state_file = find_state_file();
-    if (!state_file) {
+    const char* directory = std::getenv("STATE_DIRECTORY");
+    if (!directory) {
         hop::log::message(LOG_ERR, "Cannot find the state directory: $STATE_DIRECTORY is not set");
         return EXIT_FAILURE;
+    }
+
+    const CompletionFlag flag(directory);
+    const int configured = flag.status();
+    if (configured < 0) {
+        hop::log::failure("Cannot check the setup completion flag: ", configured);
+        return EXIT_FAILURE;
+    }
+
+    if (configured) {
+        hop::log::message(LOG_INFO, "Setup was completed earlier");
+        return EXIT_SUCCESS;
     }
 
     Daemon daemon;
@@ -188,29 +201,11 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    daemon.store = std::make_unique<hop::daemon::storage::FileStore>(*state_file);
-    daemon.service = std::make_unique<LoopService>(event);
-    daemon.controller = std::make_unique<hop::daemon::provisioning::Controller>(
-        std::move(wifi), *daemon.store, *daemon.service);
+    daemon.service = std::make_unique<LoopService>(event, flag);
+    daemon.controller =
+        std::make_unique<hop::daemon::provisioning::Controller>(std::move(wifi), *daemon.service);
 
-    const auto startup = daemon.controller->start();
-    if (startup == hop::daemon::provisioning::StartupResult::AlreadyCompleted) {
-        hop::log::message(LOG_INFO, "Setup was completed earlier");
-        return EXIT_SUCCESS;
-    }
-
-    if (startup == hop::daemon::provisioning::StartupResult::StorageError) {
-        return EXIT_FAILURE;
-    }
-
-    // start() may already have stopped the loop, for example when the lookup of an interrupted
-    // Wi-Fi connection could not be sent. Exit before BLE is started.
-    int exit_code = EXIT_SUCCESS;
-    if (sd_event_get_exit_code(event, &exit_code) >= 0) {
-        return exit_code;
-    }
-
-    // Listen before advertising, so a configurator never finds a device it cannot reach.
+    // Start listening first so the first connection can arrive as soon as BlueZ advertises.
     daemon.listener =
         hop::daemon::ble::Listener::create(event, daemon.device_key, *daemon.controller, error);
     if (!daemon.listener) {
@@ -218,7 +213,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Without advertising no configurator can find the device, so losing it is fatal.
+    // Treat loss of discoverability as a service failure so systemd can restart setup.
     const auto on_failure = [event](std::string_view reason) {
         hop::log::message(LOG_ERR, reason);
         sd_event_exit(event, EXIT_FAILURE);

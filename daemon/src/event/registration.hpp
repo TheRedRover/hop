@@ -10,10 +10,12 @@ namespace hop::daemon::event {
 /** Own one systemd callback registration, cancelling it before reuse or destruction. */
 template <class T, auto Release> class Registration {
   public:
+    /** Create an empty slot for a future callback. */
     Registration() = default;
     Registration(const Registration&) = delete;
     Registration& operator=(const Registration&) = delete;
 
+    /** Cancel the callback if its registration is still held. */
     ~Registration() {
         reset();
     }
@@ -25,19 +27,20 @@ template <class T, auto Release> class Registration {
         }
     }
 
-    /** Supply an empty output slot to sd-bus or sd-event. */
+    /** Cancel any existing registration and return the slot for the new handle. */
     [[nodiscard]]
     T** put() noexcept {
         reset();
         return &m_handle;
     }
 
-    /** Borrow the active registration. */
+    /** Return the borrowed handle or nullptr for an empty slot. */
     [[nodiscard]]
     T* get() const noexcept {
         return m_handle;
     }
 
+    /** Return true if the slot holds a registration handle. */
     explicit operator bool() const noexcept {
         return m_handle != nullptr;
     }

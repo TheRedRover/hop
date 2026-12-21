@@ -19,92 +19,54 @@ if [[ -z $ssid || ! $mode =~ ^wpa[23]$ || ! -r $passphrase_file || ! -x $tool ]]
     exit 2
 fi
 
-wrong_passphrase_file=$(mktemp)
+wrong_passphrase_file=$(mktemp) || exit 1
 trap 'rm -f "$wrong_passphrase_file"' EXIT
 echo "hop-wrong-passphrase-$RANDOM" > "$wrong_passphrase_file"
 
 failures=0
 printf '%-36s %-22s %-22s %7s %s\n' Scenario Expected Outcome Seconds Profile
 
-new_uuid() {
-    cat /proc/sys/kernel/random/uuid
-}
+# Give each scenario its own UUID so cleanup cannot select a profile by SSID.
+run() {
+    local name=$1 expected=$2 network=$3 file=$4
+    local uuid outcome profiles active began=$SECONDS profile=gone verdict=PASS
+    read -r uuid < /proc/sys/kernel/random/uuid || exit 1
+    profiles=$(nmcli -t -f UUID connection show) || exit 1
+    if grep -Fxq "$uuid" <<< "$profiles"; then
+        echo "Test UUID already exists" >&2
+        exit 1
+    fi
 
-profile_exists() {
-    nmcli -t -f UUID connection show | grep -qx "$1"
-}
+    outcome=$("$tool" start "$network" "$mode" "$uuid" < "$file" 2>/dev/null |
+        sed -n 's/^outcome: //p')
+    profiles=$(nmcli -t -f UUID connection show) || exit 1
+    if grep -Fxq "$uuid" <<< "$profiles"; then
+        profile=inactive
+        active=$(nmcli -t -f UUID connection show --active) || exit 1
+        if grep -Fxq "$uuid" <<< "$active"; then
+            profile=active
+        fi
 
-# start ARGS... : the outcome of one start request.
-start() {
-    local ssid=$1 file=$2 uuid=$3
-    "$tool" start "$ssid" "$mode" "$uuid" < "$file" 2>/dev/null | sed -n 's/^outcome: //p'
-}
+        nmcli connection delete uuid "$uuid" > /dev/null || exit 1
+    fi
 
-# start_and_crash SSID FILE UUID: start a request and kill it a second later, as a crash would.
-start_and_crash() {
-    local ssid=$1 file=$2 uuid=$3
-    "$tool" start "$ssid" "$mode" "$uuid" < "$file" > /dev/null 2>&1 &
-    local pid=$!
-    sleep 1
-    kill -9 "$pid" 2>/dev/null
-    wait "$pid" 2>/dev/null
-}
+    local wanted=gone
+    if [[ $expected == success ]]; then
+        wanted=active
+    fi
 
-find_outcome() {
-    "$tool" find "$1" 2>/dev/null | sed -n 's/^outcome: //p'
-}
-
-# report NAME EXPECTED OUTCOME SECONDS UUID KEEP: print one row; KEEP says whether the profile
-# should stay. A kept profile is deleted afterwards so that every scenario starts clean.
-report() {
-    local name=$1 expected=$2 outcome=$3 seconds=$4 uuid=$5 keep=$6 profile=gone
-    profile_exists "$uuid" && profile=kept
-
-    local wanted=gone verdict=PASS
-    [[ $keep == yes ]] && wanted=kept
     if [[ $outcome != "$expected" || $profile != "$wanted" ]]; then
         verdict=FAIL
         failures=$((failures + 1))
     fi
 
-    printf '%-36s %-22s %-22s %7s %s %s\n' "$name" "$expected" "${outcome:-none}" "$seconds" \
-        "$profile" "$verdict"
+    printf '%-36s %-22s %-22s %7s %s %s\n' "$name" "$expected" "${outcome:-none}" \
+        "$((SECONDS - began))" "$profile" "$verdict"
 }
 
-forget() {
-    profile_exists "$1" && nmcli connection delete uuid "$1" > /dev/null
-}
-
-run() {
-    local name=$1 expected=$2 keep=$3 uuid=$4
-    shift 4
-    local began=$SECONDS outcome
-    outcome=$("$@")
-    report "$name" "$expected" "$outcome" $((SECONDS - began)) "$uuid" "$keep"
-}
-
-uuid=$(new_uuid)
-run "Correct passphrase" success yes "$uuid" start "$ssid" "$passphrase_file" "$uuid"
-forget "$uuid"
-
-uuid=$(new_uuid)
-start_and_crash "$ssid" "$passphrase_file" "$uuid"
-run "Crash while connecting" success yes "$uuid" find_outcome "$uuid"
-run "Crash after connecting" success yes "$uuid" find_outcome "$uuid"
-forget "$uuid"
-
-uuid=$(new_uuid)
-run "Profile gone after reboot" Interrupted no "$uuid" find_outcome "$uuid"
-
-uuid=$(new_uuid)
-run "Wrong passphrase" AuthenticationFailed no "$uuid" start "$ssid" "$wrong_passphrase_file" "$uuid"
-
-uuid=$(new_uuid)
-start_and_crash "$ssid" "$wrong_passphrase_file" "$uuid"
-run "Crash with wrong passphrase" AuthenticationFailed no "$uuid" find_outcome "$uuid"
-
-uuid=$(new_uuid)
-run "Missing network" NetworkNotFound no "$uuid" start "$missing_ssid" "$wrong_passphrase_file" "$uuid"
+run "Correct passphrase" success "$ssid" "$passphrase_file"
+run "Wrong passphrase" AuthenticationFailed "$ssid" "$wrong_passphrase_file"
+run "Missing network" NetworkNotFound "$missing_ssid" "$wrong_passphrase_file"
 
 if ((failures > 0)); then
     echo "$failures scenario(s) failed"

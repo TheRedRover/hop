@@ -41,11 +41,13 @@ inline std::span<const std::uint8_t> bytes_of(std::string_view text) {
 /** Collects the packets a TLS session sends, in order. */
 class Outbox final : public transport::PacketSink {
   public:
+    /** Copy the packet into the queue for later delivery. */
     int send_packet(std::span<const std::uint8_t> packet) override {
         packets.emplace_back(packet.begin(), packet.end());
         return 0;
     }
 
+    /** Return the packet limit chosen for this test. */
     [[nodiscard]]
     std::size_t max_packet_size() const override {
         return limit;

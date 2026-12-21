@@ -1,3 +1,5 @@
+#include "provisioning/completion_flag.hpp"
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -79,6 +81,38 @@ TEST_F(StartupTest, ReportsMissingStateDirectory) {
     write_setup_secret();
     EXPECT_EXIT(run_hopd(false), testing::ExitedWithCode(1),
                 "hopd: Cannot find the state directory");
+}
+
+TEST_F(StartupTest, CompletionFlagSurvivesRestartAndSkipsTheSystemBus) {
+    write_device_id("1234ABCD");
+    write_setup_secret();
+    const hop::daemon::provisioning::CompletionFlag flag(directory.c_str());
+    EXPECT_EQ(flag.status(), 0);
+    ASSERT_EQ(flag.create(), 0);
+    EXPECT_EQ(std::filesystem::file_size(directory / "configured"), 0u);
+
+    EXPECT_EXIT(
+        {
+            setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/dev/null/hop-test", 1);
+            run_hopd();
+        },
+        testing::ExitedWithCode(0), "Setup was completed earlier");
+}
+
+TEST_F(StartupTest, RefusesAnInvalidCompletionFlagWithoutOverwritingIt) {
+    write_device_id("1234ABCD");
+    write_setup_secret();
+    std::filesystem::create_symlink("device-id", directory / "configured");
+    const hop::daemon::provisioning::CompletionFlag flag(directory.c_str());
+    EXPECT_EQ(flag.create(), -EEXIST);
+    EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1), "Cannot check the setup completion flag");
+}
+
+TEST_F(StartupTest, MissingDirectoryIsNotAnUnconfiguredDevice) {
+    const auto missing = directory / "missing";
+    const hop::daemon::provisioning::CompletionFlag flag(missing.c_str());
+    EXPECT_EQ(flag.status(), -ENOENT);
+    EXPECT_EQ(flag.create(), -ENOENT);
 }
 
 TEST_F(StartupTest, ReportsUnavailableSystemBus) {

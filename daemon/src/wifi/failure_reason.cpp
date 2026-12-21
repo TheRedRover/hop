@@ -7,8 +7,7 @@ hop::provisioning::ResultCode result_for_device_failure(std::uint32_t reason) no
     using hop::provisioning::ResultCode;
 
     switch (reason) {
-        // Without a secret agent, NetworkManager reports a rejected passphrase as missing
-        // secrets: it asks for new ones after the handshake fails and nobody answers.
+        // A rejected passphrase can lead to NO_SECRETS when no agent supplies a replacement.
         case nm::NM_DEVICE_STATE_REASON_NO_SECRETS:
             return ResultCode::AuthenticationFailed;
 

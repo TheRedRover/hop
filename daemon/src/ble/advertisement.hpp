@@ -11,22 +11,22 @@
 namespace hop::daemon::ble {
 
 /**
- * Advertises the device to configurators through BlueZ.
+ * Expose the device name to nearby configurators through BlueZ.
  *
- * The object exports an org.bluez.LEAdvertisement1 object on the bus, finds an adapter that
- * can advertise and registers the object with it. BlueZ then reads its properties and
- * advertises a connectable packet with the local name. BlueZ removes the advertisement itself
- * when hopd disconnects from the bus.
+ * create() exports a local D-Bus object. register_async() selects an adapter
+ * and asks BlueZ to advertise it. Closing the bus connection ends advertising.
  */
 class Advertisement {
   public:
-    /** Receives the reason when no adapter can advertise or BlueZ drops the advertisement. */
+    /** Receives lookup and registration errors and any subsequent release by BlueZ. */
     using Failure = std::function<void(std::string_view reason)>;
 
     /**
      * Export the advertisement object on the bus. Nothing is advertised until
      * register_async().
      *
+     * @param bus Borrowed connection to BlueZ.
+     * @param local_name Device name exposed to nearby configurators.
      * @param error Receives a negative errno value on failure.
      * @return The advertisement, or nullptr on error.
      */
@@ -35,12 +35,14 @@ class Advertisement {
 
     Advertisement(const Advertisement&) = delete;
     Advertisement& operator=(const Advertisement&) = delete;
+
+    /** Remove the local D-Bus object and cancel pending BlueZ callbacks. */
     ~Advertisement() = default;
 
     /**
-     * Ask BlueZ for an adapter that can advertise and register with it. The lookup and the
-     * registration finish later on the event loop. Their failures, and a later release by
-     * BlueZ, go to on_failure.
+     * Find a suitable adapter and register the advertisement asynchronously.
+     * The event loop sends lookup failures, registration failures and later releases
+     * by BlueZ to on_failure.
      *
      * @return 0 if the request was sent, or a negative errno value.
      */
@@ -48,25 +50,28 @@ class Advertisement {
     int register_async(Failure on_failure);
 
   private:
+    /** Keep the local name available for BlueZ property requests. */
     Advertisement(sd_bus* bus, std::string local_name);
 
-    /** The reply to GetManagedObjects from register_async(): pick an adapter, register with it. */
+    /** Choose an adapter and request asynchronous registration with BlueZ. */
     void on_adapters_listed(sd_bus_message* reply);
 
-    /** The reply to RegisterAdvertisement from on_adapters_listed(). */
+    /** Notify the failure handler if BlueZ rejected the registration. */
     void on_registered(sd_bus_message* reply);
 
-    /** BlueZ calls Release when it removes the advertisement, for example with the adapter. */
+    /** Acknowledge the BlueZ release request and notify the failure handler. */
     void on_release(sd_bus_message* call);
 
-    /** Return the LocalName property. */
+    /** Append the local name to the D-Bus property reply. */
     int get_local_name(sd_bus_message* reply) const;
 
     sd_bus* m_bus;
     std::string m_local_name;
     Failure m_on_failure;
+
     /** Keeps the object exported. */
     event::BusSlot m_object;
+
     /** Keeps the handler of the pending BlueZ call. Released with this object. */
     event::BusSlot m_pending;
 };

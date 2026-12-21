@@ -22,7 +22,8 @@ using hop::provisioning::Accepted;
 using hop::provisioning::Acknowledge;
 using hop::provisioning::Configure;
 using hop::provisioning::GetResult;
-using hop::provisioning::Message;
+using hop::provisioning::Reply;
+using hop::provisioning::Request;
 using hop::provisioning::Result;
 using hop::security::DeviceKey;
 using hop::security::TlsRole;
@@ -35,12 +36,13 @@ using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
 using std::chrono::milliseconds;
 
-/** The default LE MTU on Linux. */
+/** Packet size used by the simulated BLE connection unless a test overrides it. */
 constexpr std::size_t MTU = 672;
 /** Records requests and answers each Configure with Accepted. */
 class FakeHandler final : public RequestHandler {
   public:
-    void handle_configure(Configure request, std::weak_ptr<Session> session) override {
+    /** Record the request and send Accepted on the originating session. */
+    void handle_configure(const Configure& request, std::weak_ptr<Session> session) override {
         requests.emplace_back(request);
         last_session = session;
         if (auto current = session.lock()) {
@@ -48,17 +50,19 @@ class FakeHandler final : public RequestHandler {
         }
     }
 
+    /** Retain the query and its session for inspection. */
     void handle_get_result(GetResult query, std::weak_ptr<Session> session) override {
         requests.emplace_back(query);
         last_session = session;
     }
 
+    /** Record which session acknowledged the result. */
     void handle_acknowledge(Acknowledge ack, std::weak_ptr<Session> session) override {
         requests.emplace_back(ack);
         last_session = session;
     }
 
-    std::vector<Message> requests;
+    std::vector<Request> requests;
     std::weak_ptr<Session> last_session;
 };
 
@@ -165,7 +169,7 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
     }
 
     /** Decrypt the next reply, or return std::nullopt if none has arrived. */
-    std::optional<Message> receive_reply() {
+    std::optional<Reply> receive_reply() {
         receive_into_client();
         std::array<std::uint8_t, 256> buffer{};
         const int length = client->read(buffer);
@@ -173,7 +177,7 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
             return std::nullopt;
         }
 
-        return hop::provisioning::decode(
+        return hop::provisioning::decode_reply(
             std::span(buffer.data(), static_cast<std::size_t>(length)));
     }
 
@@ -182,13 +186,13 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         ASSERT_EQ(shutdown(m_peer, SHUT_WR), 0);
     }
 
-    /** Check that nothing has arrived and the socket is still open. */
+    /** Return true if a nonblocking read would wait for more data. */
     bool peer_received_nothing() {
         std::array<std::uint8_t, 1> byte{};
         return recv(m_peer, byte.data(), byte.size(), MSG_DONTWAIT) < 0 && errno == EAGAIN;
     }
 
-    /** Check that the connection closed its end of the socket, after any last packets. */
+    /** Drain queued packets and return true if the peer then sees end of stream. */
     bool peer_sees_hangup() {
         std::array<std::uint8_t, MTU> buffer{};
         while (true) {
@@ -232,8 +236,8 @@ TEST_F(ConnectionTest, PassesConfigureAndSendsTheReply) {
     run_loop();
 
     ASSERT_EQ(handler.requests.size(), 1U);
-    EXPECT_EQ(handler.requests[0], Message(make_configure()));
-    EXPECT_EQ(receive_reply(), Message(Accepted{42}));
+    EXPECT_EQ(handler.requests[0], Request(make_configure()));
+    EXPECT_EQ(receive_reply(), Reply(Accepted{42}));
     EXPECT_TRUE(connection->is_open());
 }
 
@@ -252,8 +256,8 @@ TEST_F(ConnectionTest, PassesEachRecordAsOneRequest) {
     run_loop();
 
     ASSERT_EQ(handler.requests.size(), 2U);
-    EXPECT_EQ(handler.requests[0], Message(GetResult{7}));
-    EXPECT_EQ(handler.requests[1], Message(Acknowledge{7}));
+    EXPECT_EQ(handler.requests[0], Request(GetResult{7}));
+    EXPECT_EQ(handler.requests[1], Request(Acknowledge{7}));
 }
 
 TEST_F(ConnectionTest, ClosesForAnotherSecret) {
@@ -379,7 +383,7 @@ TEST_F(ConnectionTest, RestartsTheIdleTimeoutOnEveryReply) {
 
     ASSERT_EQ(handshake(), 1);
     wait(milliseconds(250));
-    // The device is still connecting to Wi-Fi when the result arrives.
+    // A reply must keep the session alive even when the configurator stays silent.
     connection->send(Result{42, std::nullopt});
     wait(milliseconds(250));
 
@@ -395,7 +399,7 @@ TEST_F(ConnectionTest, SplitsPacketsToFitTheConfigurator) {
     send_message(make_configure());
     run_loop();
 
-    EXPECT_EQ(receive_reply(), Message(Accepted{42}));
+    EXPECT_EQ(receive_reply(), Reply(Accepted{42}));
     EXPECT_EQ(largest_device_packet, SMALLEST_MTU);
 }
 

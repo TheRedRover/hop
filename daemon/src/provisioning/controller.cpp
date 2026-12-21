@@ -1,44 +1,16 @@
 #include "provisioning/controller.hpp"
-#include "hop/detail/overloaded.hpp"
 #include "hop/log/log.hpp"
 #include "provisioning/describe.hpp"
 #include <string>
 #include <utility>
-#include <uuid/uuid.h>
+#include <variant>
 
 namespace hop::daemon::provisioning {
 
-wifi::ConnectionUuid generate_profile_uuid() {
-    wifi::ConnectionUuid uuid{};
-    uuid_generate_random(uuid.data());
-    return uuid;
-}
+Controller::Controller(std::unique_ptr<wifi::Activation> wifi, Service& service)
+    : m_service(service), m_wifi(std::move(wifi)) {}
 
-Controller::Controller(std::unique_ptr<wifi::Activation> wifi, storage::Store& store,
-                       Service& service, UuidGenerator new_uuid)
-    : m_store(store), m_service(service), m_new_uuid(std::move(new_uuid)), m_wifi(std::move(wifi)) {
-}
-
-StartupResult Controller::start() {
-    const auto saved = m_store.load();
-    if (!saved) {
-        log::message(LOG_ERR, "Cannot load the provisioning state");
-        return StartupResult::StorageError;
-    }
-
-    log::message(LOG_INFO, "Loaded state: ", describe(*saved));
-    m_machine = StateMachine(*saved);
-
-    if (std::holds_alternative<CompletedState>(*saved)) {
-        return StartupResult::AlreadyCompleted;
-    }
-
-    m_setup_running = true;
-    run_actions(m_machine.on_startup());
-    return StartupResult::RunSetup;
-}
-
-void Controller::handle_configure(hop::provisioning::Configure request,
+void Controller::handle_configure(const hop::provisioning::Configure& request,
                                   std::weak_ptr<Session> session) {
     const bool valid = request.is_valid();
     log::message(LOG_DEBUG, "Event: Configure ",
@@ -49,9 +21,8 @@ void Controller::handle_configure(hop::provisioning::Configure request,
         return;
     }
 
-    const ConfigureRequest event{{request.attempt_id, m_new_uuid()}, valid};
-    const Transition transition = m_machine.on_configure(event);
-    apply_transition(transition, session, std::move(request.credentials));
+    const Transition transition = m_machine.on_configure({request.attempt_id, valid});
+    apply_transition(transition, session, &request);
 }
 
 void Controller::handle_get_result(hop::provisioning::GetResult query,
@@ -62,7 +33,7 @@ void Controller::handle_get_result(hop::provisioning::GetResult query,
         return;
     }
 
-    run_actions(m_machine.on_get_result(query.attempt_id), session);
+    send_reply(m_machine.on_get_result(query.attempt_id), session);
 }
 
 void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,
@@ -91,96 +62,94 @@ bool Controller::accept_request_from(const std::weak_ptr<Session>& session) cons
     return true;
 }
 
-void Controller::on_wifi_finished(const wifi::ActivationId& activation,
-                                  std::optional<hop::provisioning::ResultCode> failure) {
-    log::message(LOG_DEBUG, "Event: Wi-Fi finished ",
-                 std::to_string(activation.attempt_id) + ' ' +
-                     std::string(failure ? to_string(*failure) : "success"));
-
-    if (!m_setup_running) {
-        return;
+bool Controller::accept_wifi_callback(std::uint64_t generation) {
+    if (!m_setup_running || generation != m_wifi_generation) {
+        return false;
     }
 
-    const Transition transition = m_machine.on_wifi_finished(activation, failure);
+    ++m_wifi_generation;
+    return true;
+}
+
+void Controller::on_wifi_finished(hop::provisioning::AttemptId id,
+                                  std::optional<hop::provisioning::ResultCode> failure) {
+    log::message(LOG_DEBUG, "Event: Wi-Fi finished ",
+                 std::to_string(id) + ' ' + std::string(failure ? to_string(*failure) : "success"));
+
+    const Transition transition = m_machine.on_wifi_finished(id, failure);
     apply_transition(transition, m_waiter);
 }
 
 void Controller::apply_transition(const Transition& transition, std::weak_ptr<Session> recipient,
-                                  std::optional<hop::wifi::WifiCredentials> credentials) {
+                                  const hop::provisioning::Configure* request) {
     if (transition.next_state) {
         const std::string change =
             describe(m_machine.state()) + " -> " + describe(*transition.next_state);
-
-        if (!m_store.save(*transition.next_state)) {
-            log::message(LOG_ERR, "Cannot save the state: ", change);
-            run_actions(transition.if_save_fails, recipient);
-            return;
-        }
 
         m_machine.enter(*transition.next_state);
         log::message(LOG_INFO, "State: ", change);
     }
 
-    run_actions(transition.actions, recipient, std::move(credentials));
-}
-
-void Controller::run_actions(const Actions& actions, std::weak_ptr<Session> recipient,
-                             std::optional<hop::wifi::WifiCredentials> credentials) {
-    for (const auto& action : actions) {
-        if (!m_setup_running) {
-            return;
-        }
-
-        log::message(LOG_DEBUG, "Action: ", describe(action));
-
-        // Run the handler for the action chosen by the state machine.
-        std::visit(detail::Overloaded{
-                       [&](const SendToConfigurator& send) {
-                           if (std::holds_alternative<hop::provisioning::Accepted>(send.message) ||
-                               std::holds_alternative<hop::provisioning::Progress>(send.message)) {
-                               m_waiter = recipient;
-                           }
-
-                           if (const auto session = recipient.lock()) {
-                               session->send(send.message);
-                           }
-                       },
-                       [&](const StartWifi& start) { start_wifi(start.activation, credentials); },
-                       [&](const FindWifiOutcome& find) { recover_wifi(find); },
-                       [&](const FinishWithSuccess&) {
-                           m_setup_running = false;
-                           m_service.finish_with_success();
-                       },
-                       [&](const FinishWithFailure&) {
-                           finish_with_failure("Stopped: the Wi-Fi outcome needs recovery");
-                       },
-                   },
-                   action);
+    if (transition.reply) {
+        send_reply(*transition.reply, recipient);
     }
-}
 
-void Controller::start_wifi(wifi::ActivationId activation,
-                            std::optional<hop::wifi::WifiCredentials>& credentials) {
-    if (!credentials) {
-        finish_with_failure("Cannot start Wi-Fi: no credentials");
+    if (!m_setup_running) {
         return;
     }
 
-    auto settings = std::exchange(credentials, std::nullopt);
+    switch (transition.effect) {
+        case Effect::None:
+            return;
+        case Effect::StartWifi:
+            if (!request) {
+                finish_with_failure("Cannot start Wi-Fi: no Configure request");
+                return;
+            }
 
-    // An unsent request has no callback. Starting already holds the UUID, so recovery
-    // can report the attempt as interrupted if NetworkManager never created the profile.
-    if (!m_wifi->start_async(activation, std::move(*settings), make_wifi_callbacks(activation))) {
-        finish_with_failure("Cannot send the Wi-Fi request");
+            start_wifi_async(*request);
+            return;
+        case Effect::CompleteSetup:
+            log::message(LOG_DEBUG, "Action: complete setup");
+            m_setup_running = false;
+            m_service.complete_setup();
+            return;
     }
 }
 
-void Controller::recover_wifi(const FindWifiOutcome& find) {
-    // Without a lookup there is no reliable outcome to send. Stop so systemd can retry
-    // from the saved UUID instead of leaving the configurator waiting indefinitely.
-    if (!m_wifi->find_outcome_async(find.activation, make_wifi_callbacks(find.activation),
-                                    find.cleanup)) {
-        finish_with_failure("Cannot find the Wi-Fi outcome");
+void Controller::send_reply(const hop::provisioning::Reply& reply,
+                            std::weak_ptr<Session> recipient) {
+    log::message(LOG_DEBUG, "Action: send ", describe(reply));
+    if (std::holds_alternative<hop::provisioning::Accepted>(reply) ||
+        std::holds_alternative<hop::provisioning::Progress>(reply)) {
+        m_waiter = recipient;
+    }
+
+    if (const auto session = recipient.lock()) {
+        session->send(reply);
+    }
+}
+
+void Controller::start_wifi_async(const hop::provisioning::Configure& request) {
+    const auto id = request.attempt_id;
+    log::message(LOG_DEBUG, "Action: start Wi-Fi ", std::to_string(id));
+
+    const auto generation = m_wifi_generation;
+    wifi::Activation::Callbacks callbacks{
+        [this, id, generation](auto failure) {
+            if (accept_wifi_callback(generation)) {
+                on_wifi_finished(id, failure);
+            }
+        },
+        [this, generation] {
+            if (accept_wifi_callback(generation)) {
+                finish_with_failure("Cannot determine the Wi-Fi outcome");
+            }
+        },
+    };
+
+    if (!m_wifi->start_async(request.credentials, std::move(callbacks))) {
+        finish_with_failure("Cannot send the Wi-Fi request");
     }
 }
 
@@ -188,22 +157,6 @@ void Controller::finish_with_failure(std::string_view reason) {
     log::message(LOG_ERR, reason);
     m_setup_running = false;
     m_service.finish_with_failure();
-}
-
-wifi::Activation::Callbacks Controller::make_wifi_callbacks(const wifi::ActivationId& activation) {
-    return {
-        [this, activation](auto failure) { on_wifi_finished(activation, failure); },
-        [this, activation] {
-            if (m_setup_running) {
-                apply_transition(m_machine.on_wifi_unresolved(activation), {});
-            }
-        },
-        [this, activation](auto code) {
-            if (m_setup_running) {
-                apply_transition(m_machine.on_cleanup_started(activation, code), {});
-            }
-        },
-    };
 }
 
 } // namespace hop::daemon::provisioning

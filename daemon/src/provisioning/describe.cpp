@@ -13,8 +13,9 @@ std::string with_id(std::string_view name, hop::provisioning::AttemptId id) {
     return text;
 }
 
-/** Describe a reply by type, attempt ID and code. */
-std::string describe(const hop::provisioning::Reply& message) {
+} // namespace
+
+std::string describe(const hop::provisioning::Reply& reply) {
     namespace p = hop::provisioning;
 
     // Include the stage or outcome only for replies that carry one.
@@ -33,43 +34,21 @@ std::string describe(const hop::provisioning::Reply& message) {
                 return with_id("Error", m.attempt_id) + ' ' + std::string(to_string(m.code));
             },
         },
-        message);
+        reply);
 }
-
-} // namespace
 
 std::string describe(const State& state) {
-    // Select the log fields for the current state without exposing the profile UUID.
-    return std::visit(
-        detail::Overloaded{
-            [](const IdleState&) { return std::string("Idle"); },
-            [](const FailedState& s) {
-                return with_id("Failed", s.id) + ' ' + std::string(to_string(s.code));
-            },
-            [](const StartingState& s) { return with_id("Starting", s.activation.attempt_id); },
-            [](const CleanupState& s) {
-                return with_id("Cleanup", s.activation.attempt_id) + ' ' +
-                       std::string(to_string(s.code));
-            },
-            [](const ConfiguredState& s) { return with_id("Configured", s.id); },
-            [](const CompletedState& s) { return with_id("Completed", s.id); },
-        },
-        state);
-}
-
-std::string describe(const Action& action) {
-    // Describe the action using its reply or attempt ID when available.
-    return std::visit(
-        detail::Overloaded{
-            [](const SendToConfigurator& a) { return "send " + describe(a.message); },
-            [](const StartWifi& a) { return with_id("start Wi-Fi", a.activation.attempt_id); },
-            [](const FindWifiOutcome& a) {
-                return with_id("find Wi-Fi outcome", a.activation.attempt_id);
-            },
-            [](const FinishWithSuccess&) { return std::string("finish with success"); },
-            [](const FinishWithFailure&) { return std::string("finish with failure"); },
-        },
-        action);
+    // Include the attempt ID and failure reason when the state has them.
+    return std::visit(detail::Overloaded{
+                          [](const IdleState&) { return std::string("Idle"); },
+                          [](const FailedState& s) {
+                              return with_id("Failed", s.id) + ' ' + std::string(to_string(s.code));
+                          },
+                          [](const StartingState& s) { return with_id("Starting", s.id); },
+                          [](const ConfiguredState& s) { return with_id("Configured", s.id); },
+                          [](const CompletedState& s) { return with_id("Completed", s.id); },
+                      },
+                      state);
 }
 
 } // namespace hop::daemon::provisioning

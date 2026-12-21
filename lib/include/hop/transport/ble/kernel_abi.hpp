@@ -18,7 +18,7 @@ inline constexpr int BTPROTO_L2CAP = 0;
 
 /** Socket option with a bt_security value. */
 inline constexpr int BT_SECURITY = 4;
-/** No encryption or authentication on the link, so the kernel never starts pairing. */
+/** Request a channel that does not require Bluetooth pairing. */
 inline constexpr std::uint8_t BT_SECURITY_LOW = 1;
 /** Socket option with the outgoing MTU, the largest packet the peer accepts. */
 inline constexpr int BT_SNDMTU = 12;

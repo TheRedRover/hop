@@ -51,8 +51,8 @@ std::unique_ptr<Listener> Listener::create(sd_event* event, const security::Devi
     }
 
     std::unique_ptr<Listener> listener(new Listener(event, key, handler));
-    error = watch_socket(event, listener->m_listening.put(), fd,
-                         event::io_handler<&Listener::on_incoming>, listener.get());
+    error = watch_socket_async(event, listener->m_listening.put(), fd,
+                               event::io_handler<&Listener::on_incoming>, listener.get());
     if (error < 0) {
         return nullptr;
     }

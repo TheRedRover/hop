@@ -4,7 +4,7 @@
 
 using hop::security::Secret;
 
-/** Start with zero bytes of the requested size. */
+/** A new secret contains the requested number of zero-initialized bytes. */
 TEST(Secret, StartsZeroed) {
     const Secret secret(4);
     ASSERT_EQ(secret.bytes().size(), 4U);

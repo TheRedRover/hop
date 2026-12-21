@@ -4,8 +4,8 @@
 
 namespace hop::daemon::ble {
 
-int watch_socket(sd_event* event, sd_event_source** source, int fd, sd_event_io_handler_t handler,
-                 void* userdata) {
+int watch_socket_async(sd_event* event, sd_event_source** source, int fd,
+                       sd_event_io_handler_t handler, void* userdata) {
     int result = sd_event_add_io(event, source, fd, EPOLLIN, handler, userdata);
     if (result < 0) {
         close(fd);
