@@ -1,0 +1,12 @@
+# Build trees, editor caches and the Python tools for the build
+/build/
+/build-*/
+/compile_commands.json
+/.cache/
+/.local/
+
+# Secrets and radio captures must never reach Git.
+setup-secret
+*.btsnoop
+*.pcap
+*.pcapng
