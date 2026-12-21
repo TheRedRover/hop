@@ -77,7 +77,7 @@ int find_adapter(sd_bus_message* reply, std::string& adapter) {
 /** Describe a failed D-Bus operation for on_failure. */
 std::string describe(std::string_view operation, const sd_bus_error* error) {
     std::string reason(operation);
-    reason += error->message ? error->message : error->name;
+    reason += dbus::error_text(error);
     return reason;
 }
 
@@ -120,7 +120,7 @@ Advertisement::Advertisement(sd_bus* bus, std::string local_name)
 
 int Advertisement::register_async(Failure on_failure) {
     const int result = sd_bus_call_method_async(
-        m_bus, m_pending.put(), BLUEZ.data(), "/", "org.freedesktop.DBus.ObjectManager",
+        m_bus, m_pending.put(), BLUEZ.data(), "/", dbus::OBJECT_MANAGER_INTERFACE.data(),
         "GetManagedObjects", event::bus_handler<&Advertisement::on_adapters_listed>, this, "");
     if (result < 0) {
         return result;

@@ -20,6 +20,7 @@ add_library(hop_daemon STATIC
     daemon/src/ble/connection.cpp
     daemon/src/ble/listener.cpp
     daemon/src/ble/socket_watch.cpp
+    daemon/src/dbus/message.cpp
     daemon/src/device/device_id_reader.cpp
     daemon/src/provisioning/completion_flag.cpp
     daemon/src/provisioning/controller.cpp

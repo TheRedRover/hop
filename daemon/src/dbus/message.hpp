@@ -4,8 +4,27 @@
 #include <string>
 #include <string_view>
 #include <systemd/sd-bus.h>
+#include <vector>
 
 namespace hop::daemon::dbus {
+
+// Standard D-Bus interfaces. The views come from literals, so data() is null-terminated.
+inline constexpr std::string_view PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+inline constexpr std::string_view OBJECT_MANAGER_INTERFACE = "org.freedesktop.DBus.ObjectManager";
+
+/** Return the error message, or the error name if the peer sent no message. */
+[[nodiscard]]
+std::string_view error_text(const sd_bus_error* error);
+
+/** Log a failed D-Bus call with error_text(). */
+void log_error(std::string_view operation, const sd_bus_error* error);
+
+/**
+ * Read an array of object paths, ao, and append them to paths.
+ * @return 0, or a negative errno-style value for a malformed message.
+ */
+[[nodiscard]]
+int read_paths(sd_bus_message* message, std::vector<std::string>& paths);
 
 /**
  * Enter a dictionary a{...} whose entries have the given signature, such as "sv", and call

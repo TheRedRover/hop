@@ -2,6 +2,7 @@
 #define HOP_DAEMON_SRC_WIFI_NM_ABI_HPP
 
 #include <cstdint>
+#include <string_view>
 
 /**
  * The part of the NetworkManager D-Bus API that hopd uses, as defined in libnm's
@@ -9,6 +10,17 @@
  * Names follow NetworkManager.
  */
 namespace hop::daemon::wifi::nm {
+
+// D-Bus names. sd-bus takes C strings, and these views come from literals, so data() is
+// null-terminated.
+inline constexpr std::string_view SERVICE = "org.freedesktop.NetworkManager";
+inline constexpr std::string_view MANAGER_PATH = "/org/freedesktop/NetworkManager";
+inline constexpr std::string_view MANAGER_INTERFACE = "org.freedesktop.NetworkManager";
+inline constexpr std::string_view DEVICE_INTERFACE = "org.freedesktop.NetworkManager.Device";
+inline constexpr std::string_view SETTINGS_PATH = "/org/freedesktop/NetworkManager/Settings";
+inline constexpr std::string_view SETTINGS_INTERFACE = "org.freedesktop.NetworkManager.Settings";
+inline constexpr std::string_view PROFILE_INTERFACE =
+    "org.freedesktop.NetworkManager.Settings.Connection";
 
 inline constexpr std::uint32_t NM_DEVICE_TYPE_WIFI = 2;
 

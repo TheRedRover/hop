@@ -1,4 +1,5 @@
 #include "wifi/network_manager.hpp"
+#include "dbus/message.hpp"
 #include "event/callback.hpp"
 #include "hop/log/log.hpp"
 #include "wifi/failure_reason.hpp"
@@ -18,40 +19,16 @@ namespace {
 
 using hop::provisioning::ResultCode;
 
-// sd-bus takes C strings. These views come from literals, so data() is null-terminated.
-inline constexpr std::string_view SERVICE = "org.freedesktop.NetworkManager";
-inline constexpr std::string_view MANAGER_PATH = "/org/freedesktop/NetworkManager";
-inline constexpr std::string_view MANAGER_INTERFACE = "org.freedesktop.NetworkManager";
-inline constexpr std::string_view DEVICE_INTERFACE = "org.freedesktop.NetworkManager.Device";
-inline constexpr std::string_view PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
-inline constexpr std::string_view SETTINGS_PATH = "/org/freedesktop/NetworkManager/Settings";
-inline constexpr std::string_view SETTINGS_INTERFACE = "org.freedesktop.NetworkManager.Settings";
-inline constexpr std::string_view PROFILE_INTERFACE =
-    "org.freedesktop.NetworkManager.Settings.Connection";
-
-/** Log a failed D-Bus call without the message that carried it. */
-void log_error(std::string_view operation, const sd_bus_error* error) {
-    log::message(LOG_ERR, operation, error->message ? error->message : error->name);
-}
-
-/** Read an array of object paths, ao. */
-int read_paths(sd_bus_message* message, std::vector<std::string>& paths) {
-    int result = sd_bus_message_enter_container(message, 'a', "o");
-    if (result < 0) {
-        return result;
-    }
-
-    const char* path = nullptr;
-    while ((result = sd_bus_message_read(message, "o", &path)) > 0) {
-        paths.emplace_back(path);
-    }
-
-    if (result < 0) {
-        return result;
-    }
-
-    return sd_bus_message_exit_container(message);
-}
+using dbus::log_error;
+using dbus::PROPERTIES_INTERFACE;
+using dbus::read_paths;
+using nm::DEVICE_INTERFACE;
+using nm::MANAGER_INTERFACE;
+using nm::MANAGER_PATH;
+using nm::PROFILE_INTERFACE;
+using nm::SERVICE;
+using nm::SETTINGS_INTERFACE;
+using nm::SETTINGS_PATH;
 
 /** Return true for an in-memory profile with the hopd owner mark. Log and skip on errors. */
 bool is_stale_candidate(sd_bus* bus, const std::string& path) {
