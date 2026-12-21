@@ -9,9 +9,13 @@ needs internet access or a shared network to begin setup.
 
 ## Build
 
-Use CMake 3.20 or newer and a C++20 compiler.
+Use CMake 3.20 or newer, a C++20 compiler, pkg-config, libsystemd and GoogleTest.
 
 ```sh
 cmake -S . -B build
 cmake --build build
+ctest --test-dir build --output-on-failure
 ```
+
+Set `HOP_LOG_LEVEL` to `debug`, `info`, `notice`, `warning` or `err` to choose how much the
+programs log. The default is `info`.

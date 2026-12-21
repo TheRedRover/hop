@@ -37,4 +37,5 @@ Explain the reason in the comment itself. Write other comments with `//`, such a
 ## Local checks
 
 Build with `cmake -S . -B build && cmake --build build`.
+Run the tests with `ctest --test-dir build`.
 Check formatting with `git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run --Werror`.
