@@ -7,6 +7,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
 
+find_package(OpenSSL 3.0 REQUIRED)
+
 add_subdirectory(lib)
 
 include(CTest)

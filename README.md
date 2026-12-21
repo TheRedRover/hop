@@ -9,7 +9,8 @@ needs internet access or a shared network to begin setup.
 
 ## Build
 
-Use CMake 3.20 or newer, a C++20 compiler, pkg-config, libsystemd and GoogleTest.
+Use CMake 3.20 or newer, a C++20 compiler, pkg-config, libsystemd,
+OpenSSL 3 and GoogleTest.
 
 ```sh
 cmake -S . -B build
