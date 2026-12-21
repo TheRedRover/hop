@@ -16,25 +16,25 @@ constexpr bool is_printable_utf8(std::string_view value) noexcept {
     std::size_t offset = 0;
     while (offset < value.size()) {
         // The lead byte gives the sequence length and the top bits of the character.
-        const auto lead = static_cast<unsigned char>(value[offset]);
-        std::size_t length = 0;
+        const auto lead     = static_cast<unsigned char>(value[offset]);
+        std::size_t length  = 0;
         char32_t code_point = 0;
-        char32_t shortest = 0;
+        char32_t shortest   = 0;
         if (lead < 0x80) {
-            length = 1;
+            length     = 1;
             code_point = lead;
         } else if ((lead & 0xE0) == 0xC0) {
-            length = 2;
+            length     = 2;
             code_point = lead & 0x1F;
-            shortest = 0x80;
+            shortest   = 0x80;
         } else if ((lead & 0xF0) == 0xE0) {
-            length = 3;
+            length     = 3;
             code_point = lead & 0x0F;
-            shortest = 0x800;
+            shortest   = 0x800;
         } else if ((lead & 0xF8) == 0xF0) {
-            length = 4;
+            length     = 4;
             code_point = lead & 0x07;
-            shortest = 0x10000;
+            shortest   = 0x10000;
         } else {
             return false;
         }

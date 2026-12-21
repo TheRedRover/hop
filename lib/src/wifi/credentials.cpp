@@ -18,7 +18,7 @@ std::optional<Passphrase> Passphrase::read_line(int fd, int& error) {
     Passphrase text;
     error = 0;
     while (text.m_size < CAPACITY) {
-        char& byte = text.m_bytes[text.m_size];
+        char& byte          = text.m_bytes[text.m_size];
         const ssize_t count = read(fd, &byte, 1);
         if (count < 0) {
             if (errno == EINTR) {

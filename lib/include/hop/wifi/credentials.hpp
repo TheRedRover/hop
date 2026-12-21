@@ -12,7 +12,7 @@
 namespace hop::wifi {
 
 // All lengths count bytes, so a UTF-8 character can take up to four of them.
-inline constexpr std::size_t SSID_MAX_LENGTH = 32;
+inline constexpr std::size_t SSID_MAX_LENGTH            = 32;
 inline constexpr std::size_t WPA2_PASSPHRASE_MIN_LENGTH = 8;
 inline constexpr std::size_t WPA2_PASSPHRASE_MAX_LENGTH = 63;
 /** WPA3 allows longer passphrases. HOP stops at 128 so every request fits one packet. */
@@ -48,7 +48,7 @@ class Passphrase {
     /** Wipe the whole buffer, including unused bytes. */
     ~Passphrase();
 
-    Passphrase(const Passphrase&) noexcept = default;
+    Passphrase(const Passphrase&) noexcept            = default;
     Passphrase& operator=(const Passphrase&) noexcept = default;
 
     /** Borrow the text without the terminating zero. */

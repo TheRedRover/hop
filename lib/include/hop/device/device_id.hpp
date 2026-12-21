@@ -7,7 +7,7 @@
 
 namespace hop::device {
 
-inline constexpr std::size_t DEVICE_ID_LENGTH = 8;
+inline constexpr std::size_t DEVICE_ID_LENGTH        = 8;
 inline constexpr std::string_view DEVICE_ID_ALPHABET = "0123456789ABCDEF";
 
 /** Return true for exactly eight digits from 0–9 and A–F. */

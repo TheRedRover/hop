@@ -31,7 +31,7 @@ void message(int priority, std::string_view message, std::string_view detail) {
     }
 
     const int message_length = static_cast<int>(message.size());
-    const int detail_length = static_cast<int>(detail.size());
+    const int detail_length  = static_cast<int>(detail.size());
 
     // systemd sets INVOCATION_ID for every service it starts.
     if (std::getenv("INVOCATION_ID") &&

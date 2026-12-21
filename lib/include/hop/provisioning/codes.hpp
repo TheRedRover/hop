@@ -13,21 +13,21 @@ enum class ProgressStage : std::uint64_t {
 
 /** Failure codes carried by Result. Unknown values still indicate failure. */
 enum class ResultCode : std::uint64_t {
-    Interrupted = 1,          ///< Activation lost.
+    Interrupted          = 1, ///< Activation lost.
     AuthenticationFailed = 2, ///< Passphrase rejected.
-    NetworkNotFound = 3,      ///< SSID not found.
-    NoAddress = 4,            ///< No IP address.
-    Timeout = 5,              ///< Took too long.
-    ConnectionFailed = 6,     ///< Any other failure.
+    NetworkNotFound      = 3, ///< SSID not found.
+    NoAddress            = 4, ///< No IP address.
+    Timeout              = 5, ///< Took too long.
+    ConnectionFailed     = 6, ///< Any other failure.
 };
 
 /** Reasons the device rejects a request. */
 enum class ErrorCode : std::uint64_t {
-    InvalidCredentials = 1,      ///< Bad SSID or passphrase.
-    AttemptActive = 2,           ///< Another attempt is running.
+    InvalidCredentials      = 1, ///< Bad SSID or passphrase.
+    AttemptActive           = 2, ///< Another attempt is running.
     AttemptAlreadyCompleted = 3, ///< Reused a failed attempt ID.
-    ConfigurationClosed = 4,     ///< Setup is already done.
-    UnknownAttempt = 5,          ///< No such attempt.
+    ConfigurationClosed     = 4, ///< Setup is already done.
+    UnknownAttempt          = 5, ///< No such attempt.
 };
 
 /** Return a diagnostic name for a progress stage. */
