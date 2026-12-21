@@ -103,74 +103,23 @@ std::optional<Request> decode_request(std::span<const std::uint8_t> input);
 std::optional<Reply> decode_reply(std::span<const std::uint8_t> input);
 
 /**
- * Encode a configuration request after validating its network settings.
+ * Encode a request. A Configure is validated first, so invalid settings never leave the
+ * configurator.
  *
- * @param request Attempt ID and credentials to encode.
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
 [[nodiscard]]
-std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8_t> output);
+std::optional<std::size_t> encode(const Request& request, std::span<std::uint8_t> output);
 
 /**
- * Encode an Accepted message into the caller's buffer.
+ * Encode a reply.
  *
- * @param confirmation Confirmation carrying the attempt ID.
  * @param output Destination buffer. Discard its contents on failure.
  * @return The byte count on success, or std::nullopt on failure.
  */
 [[nodiscard]]
-std::optional<std::size_t> encode(Accepted confirmation, std::span<std::uint8_t> output);
-
-/**
- * Encode a Progress message.
- *
- * @param update Current stage of the attempt.
- * @param output Destination buffer. Discard its contents on failure.
- * @return The byte count on success, or std::nullopt on failure.
- */
-[[nodiscard]]
-std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output);
-
-/**
- * Encode the final outcome of an attempt.
- *
- * @param outcome Attempt ID and optional failure code.
- * @param output Destination buffer. Discard its contents on failure.
- * @return The byte count on success, or std::nullopt on failure.
- */
-[[nodiscard]]
-std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output);
-
-/**
- * Encode an Error message.
- *
- * @param failure Protocol error for the attempt.
- * @param output Destination buffer. Discard its contents on failure.
- * @return The byte count on success, or std::nullopt on failure.
- */
-[[nodiscard]]
-std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output);
-
-/**
- * Encode a GetResult message.
- *
- * @param query Result query for an earlier attempt.
- * @param output Destination buffer. Discard its contents on failure.
- * @return The byte count on success, or std::nullopt on failure.
- */
-[[nodiscard]]
-std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output);
-
-/**
- * Encode an Acknowledge message.
- *
- * @param ack Confirmation of result delivery.
- * @param output Destination buffer. Discard its contents on failure.
- * @return The byte count on success, or std::nullopt on failure.
- */
-[[nodiscard]]
-std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output);
+std::optional<std::size_t> encode(const Reply& reply, std::span<std::uint8_t> output);
 
 } // namespace hop::provisioning
 

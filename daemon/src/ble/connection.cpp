@@ -54,9 +54,7 @@ void Connection::send(hop::provisioning::Reply reply) {
 
     std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> packet{};
 
-    // Select the encoder for the concrete reply type.
-    const auto size = std::visit(
-        [&](const auto& value) { return hop::provisioning::encode(value, packet); }, reply);
+    const auto size = hop::provisioning::encode(reply, packet);
     if (!size) {
         log::message(LOG_ERR, "Cannot encode a reply");
         return;

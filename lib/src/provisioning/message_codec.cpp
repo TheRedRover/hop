@@ -176,7 +176,9 @@ static zcbor_string borrow_string(std::string_view value) {
     return {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()};
 }
 
-std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8_t> output) {
+/** Encode a Configure after validating its network settings. */
+static std::optional<std::size_t> encode_message(const Configure& request,
+                                                 std::span<std::uint8_t> output) {
     if (!request.is_valid()) {
         return std::nullopt;
     }
@@ -205,35 +207,41 @@ std::optional<std::size_t> encode(const Configure& request, std::span<std::uint8
     return write_message(message, output);
 }
 
-std::optional<std::size_t> encode(Accepted confirmation, std::span<std::uint8_t> output) {
+/** Encode an Accepted message. */
+static std::optional<std::size_t> encode_message(Accepted confirmation,
+                                                 std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::ACCEPTED;
     message.accepted_m = accepted{confirmation.attempt_id};
     return write_message(message, output);
 }
 
-std::optional<std::size_t> encode(GetResult query, std::span<std::uint8_t> output) {
+/** Encode a GetResult message. */
+static std::optional<std::size_t> encode_message(GetResult query, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::GET_RESULT;
     message.get_result_m = get_result{query.attempt_id};
     return write_message(message, output);
 }
 
-std::optional<std::size_t> encode(Acknowledge ack, std::span<std::uint8_t> output) {
+/** Encode an Acknowledge message. */
+static std::optional<std::size_t> encode_message(Acknowledge ack, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::ACKNOWLEDGE;
     message.acknowledge_m = acknowledge{ack.attempt_id};
     return write_message(message, output);
 }
 
-std::optional<std::size_t> encode(Progress update, std::span<std::uint8_t> output) {
+/** Encode a Progress message. */
+static std::optional<std::size_t> encode_message(Progress update, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::PROGRESS;
     message.progress_m = progress{update.attempt_id, {static_cast<std::uint64_t>(update.stage)}};
     return write_message(message, output);
 }
 
-std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output) {
+/** Encode the final outcome of an attempt. */
+static std::optional<std::size_t> encode_message(Result outcome, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::RESULT;
     message.result_m = result{};
@@ -250,11 +258,22 @@ std::optional<std::size_t> encode(Result outcome, std::span<std::uint8_t> output
     return write_message(message, output);
 }
 
-std::optional<std::size_t> encode(Error failure, std::span<std::uint8_t> output) {
+/** Encode an Error message. */
+static std::optional<std::size_t> encode_message(Error failure, std::span<std::uint8_t> output) {
     ZcborMessage message{};
     message.message_choice = choice::ERROR;
     message.error_m = error{failure.attempt_id, {static_cast<std::uint64_t>(failure.code)}};
     return write_message(message, output);
+}
+
+std::optional<std::size_t> encode(const Request& request, std::span<std::uint8_t> output) {
+    // Encode the concrete request type.
+    return std::visit([&](const auto& value) { return encode_message(value, output); }, request);
+}
+
+std::optional<std::size_t> encode(const Reply& reply, std::span<std::uint8_t> output) {
+    // Encode the concrete reply type.
+    return std::visit([&](const auto& value) { return encode_message(value, output); }, reply);
 }
 
 } // namespace hop::provisioning

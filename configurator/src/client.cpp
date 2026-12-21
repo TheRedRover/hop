@@ -14,9 +14,7 @@ Client::Client(std::unique_ptr<Transport> transport) : m_transport(std::move(tra
 int Client::send(const provisioning::Request& request) {
     std::array<std::uint8_t, provisioning::MAX_REQUEST_SIZE> packet{};
 
-    // Select the encoder for the concrete request type.
-    const auto size =
-        std::visit([&](const auto& value) { return provisioning::encode(value, packet); }, request);
+    const auto size = provisioning::encode(request, packet);
 
     int error = -EINVAL;
     if (size) {
