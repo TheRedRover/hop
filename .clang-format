@@ -7,6 +7,9 @@ IndentCaseLabels: true
 ContinuationIndentWidth: 4
 ColumnLimit: 100
 PointerAlignment: Left
+# clang-format 19 renamed this to BreakTemplateDeclarations, but still reads the old name,
+# while version 18 rejects the new one.
+AlwaysBreakTemplateDeclarations: Yes
 SortIncludes: CaseSensitive
 IncludeIsMainRegex: '(_test)?$'
 AllowShortFunctionsOnASingleLine: Empty

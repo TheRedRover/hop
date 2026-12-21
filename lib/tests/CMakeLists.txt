@@ -5,6 +5,7 @@ add_executable(hop_lib_tests
     provisioning/codes_test.cpp
     provisioning/message_codec_test.cpp
     provisioning/messages_test.cpp
+    provisioning/reply_text_test.cpp
     security/wipe_test.cpp
     wifi/credentials_test.cpp
 )
