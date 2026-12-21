@@ -2,6 +2,7 @@
 #include "dbus/message.hpp"
 #include "event/callback.hpp"
 #include "hop/log/log.hpp"
+#include "wifi/device_lookup.hpp"
 #include "wifi/failure_reason.hpp"
 #include "wifi/nm_abi.hpp"
 #include "wifi/profile_settings.hpp"
@@ -12,152 +13,33 @@
 #include <string_view>
 #include <utility>
 #include <uuid/uuid.h>
-#include <vector>
 
 namespace hop::daemon::wifi {
-namespace {
 
 using hop::provisioning::ResultCode;
 
 using dbus::log_error;
 using dbus::PROPERTIES_INTERFACE;
-using dbus::read_paths;
 using nm::DEVICE_INTERFACE;
 using nm::MANAGER_INTERFACE;
 using nm::MANAGER_PATH;
 using nm::PROFILE_INTERFACE;
 using nm::SERVICE;
-using nm::SETTINGS_INTERFACE;
-using nm::SETTINGS_PATH;
-
-/** Return true for an in-memory profile with the hopd owner mark. Log and skip on errors. */
-bool is_stale_candidate(sd_bus* bus, const std::string& path) {
-    dbus::Error unsaved_error;
-    int unsaved = 0;
-    int result =
-        sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
-                                    "Unsaved", unsaved_error.get(), 'b', &unsaved);
-    if (result < 0) {
-        log_error("Cannot check whether a Wi-Fi profile is saved: ", unsaved_error.get());
-        return false;
-    }
-
-    if (!unsaved) {
-        return false;
-    }
-
-    dbus::Error settings_error;
-    dbus::Message reply;
-    result = sd_bus_call_method(bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
-                                "GetSettings", settings_error.get(), reply.put(), "");
-    if (result < 0) {
-        log_error("Cannot read Wi-Fi profile settings: ", settings_error.get());
-        return false;
-    }
-
-    result = has_owner_mark(reply.get());
-    if (result < 0) {
-        log::failure("Cannot read Wi-Fi profile settings: ", result);
-        return false;
-    }
-
-    return result > 0;
-}
-
-} // namespace
 
 std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* event, int& error,
                                                        Timeouts timeouts) {
-    dbus::Error list_error;
-    dbus::Message reply;
-    error = sd_bus_call_method(bus, SERVICE.data(), MANAGER_PATH.data(), MANAGER_INTERFACE.data(),
-                               "GetDevices", list_error.get(), reply.put(), "");
-    if (error < 0) {
-        log_error("Cannot list network devices: ", list_error.get());
-        return nullptr;
-    }
-
-    std::vector<std::string> paths;
-    error = read_paths(reply.get(), paths);
-    if (error < 0) {
-        return nullptr;
-    }
-
     std::string device;
-    for (const std::string& path : paths) {
-        dbus::Error type_error;
-        std::uint32_t type = 0;
-        const int result =
-            sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), DEVICE_INTERFACE.data(),
-                                        "DeviceType", type_error.get(), 'u', &type);
-        if (result < 0) {
-            // Skipping an unknown device could make two Wi-Fi adapters look like one.
-            log_error("Cannot read DeviceType for " + path + ": ", type_error.get());
-            error = result;
-            return nullptr;
-        }
-
-        if (type != nm::NM_DEVICE_TYPE_WIFI) {
-            continue;
-        }
-
-        if (!device.empty()) {
-            log::message(LOG_ERR, "Cannot select a Wi-Fi device: multiple adapters found");
-            error = -ENOTUNIQ;
-            return nullptr;
-        }
-
-        device = path;
-    }
-
-    if (device.empty()) {
-        error = -ENODEV;
+    error = find_wifi_device(bus, device);
+    if (error < 0) {
         return nullptr;
     }
 
-    log::message(LOG_DEBUG, "Wi-Fi device: ", device);
     return std::unique_ptr<NetworkManager>(
         new NetworkManager(bus, event, std::move(device), timeouts));
 }
 
 NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts)
     : m_bus(bus), m_event(event), m_device(std::move(device)), m_timeouts(timeouts) {}
-
-int NetworkManager::delete_stale_candidates() {
-    dbus::Error list_error;
-    dbus::Message reply;
-    int result =
-        sd_bus_call_method(m_bus, SERVICE.data(), SETTINGS_PATH.data(), SETTINGS_INTERFACE.data(),
-                           "ListConnections", list_error.get(), reply.put(), "");
-    if (result < 0) {
-        log_error("Cannot list Wi-Fi profiles: ", list_error.get());
-        return result;
-    }
-
-    std::vector<std::string> paths;
-    result = read_paths(reply.get(), paths);
-    if (result < 0) {
-        return result;
-    }
-
-    for (const std::string& path : paths) {
-        if (!is_stale_candidate(m_bus, path)) {
-            continue;
-        }
-
-        dbus::Error delete_error;
-        result = sd_bus_call_method(m_bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
-                                    "Delete", delete_error.get(), nullptr, "");
-        if (result < 0) {
-            log_error("Cannot delete a stale Wi-Fi candidate: ", delete_error.get());
-            continue;
-        }
-
-        log::message(LOG_NOTICE, "Deleted a Wi-Fi candidate left by an earlier run: ", path);
-    }
-
-    return 0;
-}
 
 bool NetworkManager::start_async(const hop::wifi::WifiCredentials& credentials,
                                  Callbacks callbacks) {

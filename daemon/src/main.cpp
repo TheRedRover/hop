@@ -8,6 +8,7 @@
 #include "provisioning/completion_flag.hpp"
 #include "provisioning/controller.hpp"
 #include "wifi/network_manager.hpp"
+#include "wifi/profile_cleanup.hpp"
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
@@ -202,7 +203,7 @@ int main() {
     }
 
     // A candidate from an interrupted run can hold the device in a failed connection.
-    error = wifi->delete_stale_candidates();
+    error = hop::daemon::wifi::delete_stale_candidates(bus);
     if (error < 0) {
         hop::log::failure("Cannot clean up stale Wi-Fi candidates: ", error);
         return EXIT_FAILURE;

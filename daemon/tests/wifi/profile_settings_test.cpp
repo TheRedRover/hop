@@ -7,7 +7,6 @@
 
 using hop::daemon::wifi::append_profile_settings;
 using hop::daemon::wifi::ConnectionUuid;
-using hop::daemon::wifi::has_owner_mark;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
@@ -179,26 +178,4 @@ TEST(ProfileSettings, MarksTheProfileAsCreatedByHopd) {
         build({"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)});
 
     EXPECT_EQ(settings.at("user").at("data"), "hop.owner=hopd");
-}
-
-/** Profiles of other owners must survive the startup cleanup. */
-TEST(ProfileSettings, RecognisesOnlyTheOwnerMark) {
-    TestBus bus;
-
-    sd_bus_message* ours = bus.new_message();
-    EXPECT_GE(append_profile_settings(
-                  ours, {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)}, UUID),
-              0);
-    seal(ours);
-    EXPECT_EQ(has_owner_mark(ours), 1);
-    sd_bus_message_unref(ours);
-
-    sd_bus_message* other = bus.new_message();
-    EXPECT_GE(sd_bus_message_append(other, "a{sa{sv}}", 2,                //
-                                    "connection", 1, "id", "s", "office", //
-                                    "user", 1, "data", "a{ss}", 1, "other.owner", "hopd"),
-              0);
-    seal(other);
-    EXPECT_EQ(has_owner_mark(other), 0);
-    sd_bus_message_unref(other);
 }

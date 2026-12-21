@@ -26,8 +26,10 @@ add_library(hop_daemon STATIC
     daemon/src/provisioning/controller.cpp
     daemon/src/provisioning/describe.cpp
     daemon/src/provisioning/state_machine.cpp
+    daemon/src/wifi/device_lookup.cpp
     daemon/src/wifi/failure_reason.cpp
     daemon/src/wifi/network_manager.cpp
+    daemon/src/wifi/profile_cleanup.cpp
     daemon/src/wifi/profile_settings.cpp
 )
 target_include_directories(hop_daemon PUBLIC daemon/src)

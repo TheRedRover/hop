@@ -61,16 +61,6 @@ class NetworkManager final : public Activation {
     bool start_with_uuid_async(ConnectionUuid uuid, const hop::wifi::WifiCredentials& credentials,
                                Callbacks callbacks);
 
-    /**
-     * Delete unsaved profiles that hopd created, left behind when an earlier process stopped
-     * during an attempt. A stuck candidate can keep the device from its previous network.
-     * Blocks on D-Bus, so call it before the event loop runs and never while an attempt is active.
-     *
-     * @return 0, or a negative errno if the profiles cannot be listed. Other errors are logged.
-     */
-    [[nodiscard]]
-    int delete_stale_candidates();
-
   private:
     /** Use the selected device and borrow the bus and event loop. */
     NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts);

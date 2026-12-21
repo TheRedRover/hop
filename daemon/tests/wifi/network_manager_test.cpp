@@ -1,6 +1,7 @@
 #include "wifi/network_manager.hpp"
 #include "dbus/message.hpp"
 #include "wifi/nm_abi.hpp"
+#include "wifi/profile_cleanup.hpp"
 #include "wifi/profile_settings.hpp"
 #include <atomic>
 #include <cerrno>
@@ -16,6 +17,7 @@
 #include <vector>
 
 using namespace std::chrono_literals;
+using hop::daemon::wifi::delete_stale_candidates;
 using hop::daemon::wifi::NetworkManager;
 using hop::daemon::wifi::OWNER_KEY;
 using hop::daemon::wifi::OWNER_VALUE;
@@ -83,7 +85,8 @@ struct StateChange {
 struct StoredProfile {
     std::string path;
     bool unsaved = false;
-    bool marked = false;
+    /** The user data key that holds "hopd", or empty for a profile without user data. */
+    std::string_view owner_key;
 };
 
 /**
@@ -272,15 +275,15 @@ class FakeNetworkManager {
         }
 
         if (member == "GetSettings") {
-            if (stored.marked) {
-                return sd_bus_reply_method_return(call, "a{sa{sv}}", 2,                  //
-                                                  "connection", 1, "id", "s", "hop-dev", //
-                                                  "user", 1, "data", "a{ss}", 1,         //
-                                                  OWNER_KEY.data(), OWNER_VALUE.data());
+            if (stored.owner_key.empty()) {
+                return sd_bus_reply_method_return(call, "a{sa{sv}}", 1, //
+                                                  "connection", 1, "id", "s", "office");
             }
 
-            return sd_bus_reply_method_return(call, "a{sa{sv}}", 1, //
-                                              "connection", 1, "id", "s", "office");
+            return sd_bus_reply_method_return(call, "a{sa{sv}}", 2,                  //
+                                              "connection", 1, "id", "s", "hop-dev", //
+                                              "user", 1, "data", "a{ss}", 1,         //
+                                              stored.owner_key.data(), OWNER_VALUE.data());
         }
 
         if (member == "Delete") {
@@ -414,6 +417,11 @@ class NetworkManagerTest : public ::testing::Test {
         int error = 0;
         adapter = NetworkManager::create(m_bus, m_event, error, Timeouts{300ms, 50ms});
         create_error = error;
+    }
+
+    /** The adapter's end of the private bus, for functions that take the bus directly. */
+    sd_bus* bus() const {
+        return m_bus;
     }
 
     std::unique_ptr<FakeNetworkManager> fake;
@@ -684,14 +692,16 @@ TEST_F(NetworkManagerTest, DeletesTheCandidateWhenTheActiveConnectionIsUnreadabl
     EXPECT_FALSE(fake->saved_to_disk);
 }
 
+/** Saved profiles, profiles without user data and other owners' marks must survive. */
 TEST_F(NetworkManagerTest, DeletesOnlyUnsavedCandidatesOfHopd) {
     const std::string stale = "/org/freedesktop/NetworkManager/Settings/11";
-    fake->stored_profiles = {{stale, true, true},
-                             {"/org/freedesktop/NetworkManager/Settings/12", false, true},
-                             {"/org/freedesktop/NetworkManager/Settings/13", true, false}};
+    fake->stored_profiles = {{stale, true, OWNER_KEY},
+                             {"/org/freedesktop/NetworkManager/Settings/12", false, OWNER_KEY},
+                             {"/org/freedesktop/NetworkManager/Settings/13", true, ""},
+                             {"/org/freedesktop/NetworkManager/Settings/14", true, "other.owner"}};
     create();
 
-    EXPECT_EQ(adapter->delete_stale_candidates(), 0);
+    EXPECT_EQ(delete_stale_candidates(bus()), 0);
     fake->stop();
 
     EXPECT_EQ(fake->deleted_stored, std::vector<std::string>{stale});

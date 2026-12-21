@@ -1,10 +1,7 @@
 #include "wifi/profile_settings.hpp"
-#include "dbus/message.hpp"
 #include "hop/detail/validation.hpp"
 #include <array>
-#include <cerrno>
 #include <string>
-#include <string_view>
 #include <uuid/uuid.h>
 
 namespace hop::daemon::wifi {
@@ -83,31 +80,6 @@ std::string profile_name(const std::string& ssid, const char* uuid_text) {
     return std::string("HOP ") + uuid_text;
 }
 
-/** Read the variant that holds user data, a{ss}, and look for the owner mark in it. */
-int read_user_data(sd_bus_message* message, bool& marked) {
-    int result = sd_bus_message_enter_container(message, 'v', "a{ss}");
-    if (result < 0) {
-        return result;
-    }
-
-    result = dbus::for_each_entry(message, "ss", [&] {
-        const char* name = nullptr;
-        const char* value = nullptr;
-        const int read = sd_bus_message_read(message, "ss", &name, &value);
-        if (read <= 0) {
-            return read < 0 ? read : -EBADMSG;
-        }
-
-        marked = marked || (name == OWNER_KEY && value == OWNER_VALUE);
-        return 0;
-    });
-    if (result < 0) {
-        return result;
-    }
-
-    return sd_bus_message_exit_container(message);
-}
-
 } // namespace
 
 int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCredentials& credentials,
@@ -163,41 +135,6 @@ int append_profile_settings(sd_bus_message* message, const hop::wifi::WifiCreden
     }
 
     return sd_bus_message_close_container(message);
-}
-
-int has_owner_mark(sd_bus_message* settings) {
-    bool marked = false;
-    const int result = dbus::for_each_entry(settings, "sa{sv}", [&] {
-        const char* group = nullptr;
-        int read = sd_bus_message_read(settings, "s", &group);
-        if (read <= 0) {
-            return read < 0 ? read : -EBADMSG;
-        }
-
-        if (std::string_view(group) != "user") {
-            return sd_bus_message_skip(settings, "a{sv}");
-        }
-
-        return dbus::for_each_entry(settings, "sv", [&] {
-            const char* key = nullptr;
-            read = sd_bus_message_read(settings, "s", &key);
-            if (read <= 0) {
-                return read < 0 ? read : -EBADMSG;
-            }
-
-            if (std::string_view(key) != "data") {
-                return sd_bus_message_skip(settings, "v");
-            }
-
-            return read_user_data(settings, marked);
-        });
-    });
-
-    if (result < 0) {
-        return result;
-    }
-
-    return marked ? 1 : 0;
 }
 
 } // namespace hop::daemon::wifi
