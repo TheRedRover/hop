@@ -1,6 +1,7 @@
 #include "wifi/network_manager.hpp"
 #include "dbus/message.hpp"
 #include "wifi/nm_abi.hpp"
+#include "wifi/profile_settings.hpp"
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -16,11 +17,12 @@
 
 using namespace std::chrono_literals;
 using hop::daemon::wifi::NetworkManager;
+using hop::daemon::wifi::OWNER_KEY;
+using hop::daemon::wifi::OWNER_VALUE;
 using hop::daemon::wifi::Timeouts;
 using hop::provisioning::ResultCode;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
-using hop::wifi::WifiCredentials;
 using namespace hop::daemon::wifi::nm;
 
 namespace {
@@ -77,6 +79,13 @@ struct StateChange {
     std::uint32_t reason = 0;
 };
 
+/** A profile that already exists when the adapter starts. */
+struct StoredProfile {
+    std::string path;
+    bool unsaved = false;
+    bool marked = false;
+};
+
 /**
  * The part of NetworkManager that the adapter uses, served over one end of a socket pair from
  * its own thread, because the adapter blocks on some calls.
@@ -100,6 +109,9 @@ class FakeNetworkManager {
     std::vector<std::string> profile_uuids;
     std::string activated_device;
     std::string persist;
+
+    std::vector<StoredProfile> stored_profiles;
+    std::vector<std::string> deleted_stored;
 
     std::atomic<bool> deleted = false;
     std::atomic<bool> saved_to_disk = false;
@@ -194,8 +206,16 @@ class FakeNetworkManager {
             return sd_bus_reply_method_return(call, "ao", 1, WIRED_DEVICE.data());
         }
 
+        if (const StoredProfile* stored = fake->find_stored(path)) {
+            return fake->serve_stored(call, member, *stored);
+        }
+
         if (member == "Get") {
             return fake->reply_property(call, path);
+        }
+
+        if (member == "ListConnections") {
+            return fake->list_stored(call);
         }
 
         if (member == "AddAndActivateConnection2") {
@@ -216,6 +236,55 @@ class FakeNetworkManager {
             }
             fake->deleted = true;
             fake->profile_exists = false;
+            return sd_bus_reply_method_return(call, "");
+        }
+
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_METHOD, "Not faked");
+    }
+
+    const StoredProfile* find_stored(std::string_view path) const {
+        for (const StoredProfile& stored : stored_profiles) {
+            if (stored.path == path) {
+                return &stored;
+            }
+        }
+
+        return nullptr;
+    }
+
+    int list_stored(sd_bus_message* call) {
+        sd_bus_message* reply = nullptr;
+        sd_bus_message_new_method_return(call, &reply);
+        sd_bus_message_open_container(reply, 'a', "o");
+        for (const StoredProfile& stored : stored_profiles) {
+            sd_bus_message_append(reply, "o", stored.path.c_str());
+        }
+
+        sd_bus_message_close_container(reply);
+        const int result = sd_bus_send(nullptr, reply, nullptr);
+        sd_bus_message_unref(reply);
+        return result;
+    }
+
+    int serve_stored(sd_bus_message* call, std::string_view member, const StoredProfile& stored) {
+        if (member == "Get") {
+            return sd_bus_reply_method_return(call, "v", "b", stored.unsaved);
+        }
+
+        if (member == "GetSettings") {
+            if (stored.marked) {
+                return sd_bus_reply_method_return(call, "a{sa{sv}}", 2,                  //
+                                                  "connection", 1, "id", "s", "hop-dev", //
+                                                  "user", 1, "data", "a{ss}", 1,         //
+                                                  OWNER_KEY.data(), OWNER_VALUE.data());
+            }
+
+            return sd_bus_reply_method_return(call, "a{sa{sv}}", 1, //
+                                              "connection", 1, "id", "s", "office");
+        }
+
+        if (member == "Delete") {
+            deleted_stored.push_back(stored.path);
             return sd_bus_reply_method_return(call, "");
         }
 
@@ -613,4 +682,17 @@ TEST_F(NetworkManagerTest, DeletesTheCandidateWhenTheActiveConnectionIsUnreadabl
     EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
     EXPECT_TRUE(outcome.profile_deleted_first);
     EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, DeletesOnlyUnsavedCandidatesOfHopd) {
+    const std::string stale = "/org/freedesktop/NetworkManager/Settings/11";
+    fake->stored_profiles = {{stale, true, true},
+                             {"/org/freedesktop/NetworkManager/Settings/12", false, true},
+                             {"/org/freedesktop/NetworkManager/Settings/13", true, false}};
+    create();
+
+    EXPECT_EQ(adapter->delete_stale_candidates(), 0);
+    fake->stop();
+
+    EXPECT_EQ(fake->deleted_stored, std::vector<std::string>{stale});
 }

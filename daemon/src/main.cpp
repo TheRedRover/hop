@@ -201,6 +201,13 @@ int main() {
         return EXIT_FAILURE;
     }
 
+    // A candidate from an interrupted run can hold the device in a failed connection.
+    error = wifi->delete_stale_candidates();
+    if (error < 0) {
+        hop::log::failure("Cannot clean up stale Wi-Fi candidates: ", error);
+        return EXIT_FAILURE;
+    }
+
     daemon.service = std::make_unique<LoopService>(event, flag);
     daemon.controller =
         std::make_unique<hop::daemon::provisioning::Controller>(std::move(wifi), *daemon.service);

@@ -67,9 +67,11 @@ attempt ID for each retry. Leave acknowledgement until the last check.
       for a different ID must get only `UnknownAttempt`.
 - [ ] **Daemon crash.** Stop the process during association and again while
       NetworkManager waits for a new password. After restart expect open setup
-      and `UnknownAttempt`. Check for a leftover memory-only profile, a stuck
-      `NEED_AUTH` state or a blocked retry. Record whether the previous network
-      reconnects. Startup no longer searches for interrupted profiles.
+      and `UnknownAttempt`. The log should show "Deleted a Wi-Fi candidate left
+      by an earlier run", and `nmcli -f NAME,UUID,FILENAME connection show`
+      should list no memory-only HOP profile. Expect no stuck `NEED_AUTH` and no
+      blocked retry. Record whether the previous network reconnects. Saved
+      profiles, including the one hopd saved, must survive the cleanup.
 - [ ] **Pi reboot.** Reboot during an attempt. The temporary profile should
       disappear and the previous saved profile should remain. Retry over BLE.
 - [ ] **Before acknowledgement.** After success, verify the Wi-Fi profile is

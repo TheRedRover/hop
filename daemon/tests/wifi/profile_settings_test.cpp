@@ -7,6 +7,7 @@
 
 using hop::daemon::wifi::append_profile_settings;
 using hop::daemon::wifi::ConnectionUuid;
+using hop::daemon::wifi::has_owner_mark;
 using hop::wifi::PersonalAuth;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
@@ -35,6 +36,14 @@ std::string read_value(sd_bus_message* message) {
         int flag = 0;
         EXPECT_GE(sd_bus_message_read(message, "b", &flag), 0);
         value = flag ? "true" : "false";
+    } else if (std::string_view(contents) == "a{ss}") {
+        const char* key = nullptr;
+        const char* text = nullptr;
+        EXPECT_GE(sd_bus_message_enter_container(message, 'a', "{ss}"), 0);
+        while (sd_bus_message_read(message, "{ss}", &key, &text) > 0) {
+            value += std::string(key) + '=' + text;
+        }
+        EXPECT_GE(sd_bus_message_exit_container(message), 0);
     } else if (std::string_view(contents) == "ay") {
         const void* bytes = nullptr;
         size_t size = 0;
@@ -48,24 +57,52 @@ std::string read_value(sd_bus_message* message) {
     return value;
 }
 
-/** Build the settings in a sealed message and read them back. */
-Settings build(const WifiCredentials& credentials) {
-    // Messages need a bus that is not in its initial state; one end of a socket pair will do.
-    int fds[2];
-    EXPECT_EQ(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds), 0);
+/** A bus on one end of a socket pair, because messages need a bus past its initial state. */
+class TestBus {
+  public:
+    TestBus() {
+        int fds[2];
+        EXPECT_EQ(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds), 0);
+        m_peer = fds[1];
+        EXPECT_GE(sd_bus_new(&m_bus), 0);
+        EXPECT_GE(sd_bus_set_fd(m_bus, fds[0], fds[0]), 0);
+        EXPECT_GE(sd_bus_start(m_bus), 0);
+    }
 
-    sd_bus* bus = nullptr;
-    EXPECT_GE(sd_bus_new(&bus), 0);
-    EXPECT_GE(sd_bus_set_fd(bus, fds[0], fds[0]), 0);
-    EXPECT_GE(sd_bus_start(bus), 0);
+    ~TestBus() {
+        sd_bus_close_unref(m_bus);
+        close(m_peer);
+    }
 
-    sd_bus_message* message = nullptr;
-    EXPECT_GE(
-        sd_bus_message_new_method_call(bus, &message, "org.example", "/", "org.example", "Call"),
-        0);
-    EXPECT_GE(append_profile_settings(message, credentials, UUID), 0);
+    TestBus(const TestBus&) = delete;
+    TestBus& operator=(const TestBus&) = delete;
+
+    /** Create an empty method call for a test to fill. */
+    sd_bus_message* new_message() {
+        sd_bus_message* message = nullptr;
+        EXPECT_GE(sd_bus_message_new_method_call(m_bus, &message, "org.example", "/", "org.example",
+                                                 "Call"),
+                  0);
+        return message;
+    }
+
+  private:
+    sd_bus* m_bus = nullptr;
+    int m_peer = -1;
+};
+
+/** Seal a filled message and rewind it, so it reads like a received one. */
+void seal(sd_bus_message* message) {
     EXPECT_GE(sd_bus_message_seal(message, 1, 0), 0);
     EXPECT_GE(sd_bus_message_rewind(message, 1), 0);
+}
+
+/** Build the settings in a sealed message and read them back. */
+Settings build(const WifiCredentials& credentials) {
+    TestBus bus;
+    sd_bus_message* message = bus.new_message();
+    EXPECT_GE(append_profile_settings(message, credentials, UUID), 0);
+    seal(message);
 
     Settings settings;
     EXPECT_GE(sd_bus_message_enter_container(message, 'a', "{sa{sv}}"), 0);
@@ -86,8 +123,6 @@ Settings build(const WifiCredentials& credentials) {
     }
 
     sd_bus_message_unref(message);
-    sd_bus_close_unref(bus);
-    close(fds[1]);
     return settings;
 }
 
@@ -136,4 +171,34 @@ TEST(ProfileSettings, NamesTheProfileByUuidForAnSsidThatIsNotText) {
         EXPECT_EQ(settings.at("connection").at("id"), "HOP 12345678-9abc-def0-1234-56789abcdef0");
         EXPECT_EQ(settings.at("802-11-wireless").at("ssid"), ssid);
     }
+}
+
+/** A restarted daemon finds its own candidates by this mark. */
+TEST(ProfileSettings, MarksTheProfileAsCreatedByHopd) {
+    const Settings settings =
+        build({"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)});
+
+    EXPECT_EQ(settings.at("user").at("data"), "hop.owner=hopd");
+}
+
+/** Profiles of other owners must survive the startup cleanup. */
+TEST(ProfileSettings, RecognisesOnlyTheOwnerMark) {
+    TestBus bus;
+
+    sd_bus_message* ours = bus.new_message();
+    EXPECT_GE(append_profile_settings(
+                  ours, {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa2Wpa3)}, UUID),
+              0);
+    seal(ours);
+    EXPECT_EQ(has_owner_mark(ours), 1);
+    sd_bus_message_unref(ours);
+
+    sd_bus_message* other = bus.new_message();
+    EXPECT_GE(sd_bus_message_append(other, "a{sa{sv}}", 2,                //
+                                    "connection", 1, "id", "s", "office", //
+                                    "user", 1, "data", "a{ss}", 1, "other.owner", "hopd"),
+              0);
+    seal(other);
+    EXPECT_EQ(has_owner_mark(other), 0);
+    sd_bus_message_unref(other);
 }

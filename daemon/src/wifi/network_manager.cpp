@@ -24,6 +24,8 @@ inline constexpr std::string_view MANAGER_PATH = "/org/freedesktop/NetworkManage
 inline constexpr std::string_view MANAGER_INTERFACE = "org.freedesktop.NetworkManager";
 inline constexpr std::string_view DEVICE_INTERFACE = "org.freedesktop.NetworkManager.Device";
 inline constexpr std::string_view PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+inline constexpr std::string_view SETTINGS_PATH = "/org/freedesktop/NetworkManager/Settings";
+inline constexpr std::string_view SETTINGS_INTERFACE = "org.freedesktop.NetworkManager.Settings";
 inline constexpr std::string_view PROFILE_INTERFACE =
     "org.freedesktop.NetworkManager.Settings.Connection";
 
@@ -49,6 +51,42 @@ int read_paths(sd_bus_message* message, std::vector<std::string>& paths) {
     }
 
     return sd_bus_message_exit_container(message);
+}
+
+/** Return true for an in-memory profile with the hopd owner mark. Log and skip on errors. */
+bool is_stale_candidate(sd_bus* bus, const std::string& path) {
+    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
+    int unsaved = 0;
+    int result =
+        sd_bus_get_property_trivial(bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
+                                    "Unsaved", &bus_error, 'b', &unsaved);
+    if (result < 0) {
+        log_error("Cannot check whether a Wi-Fi profile is saved: ", &bus_error);
+        sd_bus_error_free(&bus_error);
+        return false;
+    }
+
+    if (!unsaved) {
+        return false;
+    }
+
+    sd_bus_message* reply = nullptr;
+    result = sd_bus_call_method(bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
+                                "GetSettings", &bus_error, &reply, "");
+    if (result < 0) {
+        log_error("Cannot read Wi-Fi profile settings: ", &bus_error);
+        sd_bus_error_free(&bus_error);
+        return false;
+    }
+
+    result = has_owner_mark(reply);
+    sd_bus_message_unref(reply);
+    if (result < 0) {
+        log::failure("Cannot read Wi-Fi profile settings: ", result);
+        return false;
+    }
+
+    return result > 0;
 }
 
 } // namespace
@@ -112,6 +150,44 @@ std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* ev
 
 NetworkManager::NetworkManager(sd_bus* bus, sd_event* event, std::string device, Timeouts timeouts)
     : m_bus(bus), m_event(event), m_device(std::move(device)), m_timeouts(timeouts) {}
+
+int NetworkManager::delete_stale_candidates() {
+    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
+    sd_bus_message* reply = nullptr;
+    int result =
+        sd_bus_call_method(m_bus, SERVICE.data(), SETTINGS_PATH.data(), SETTINGS_INTERFACE.data(),
+                           "ListConnections", &bus_error, &reply, "");
+    if (result < 0) {
+        log_error("Cannot list Wi-Fi profiles: ", &bus_error);
+        sd_bus_error_free(&bus_error);
+        return result;
+    }
+
+    std::vector<std::string> paths;
+    result = read_paths(reply, paths);
+    sd_bus_message_unref(reply);
+    if (result < 0) {
+        return result;
+    }
+
+    for (const std::string& path : paths) {
+        if (!is_stale_candidate(m_bus, path)) {
+            continue;
+        }
+
+        result = sd_bus_call_method(m_bus, SERVICE.data(), path.c_str(), PROFILE_INTERFACE.data(),
+                                    "Delete", &bus_error, nullptr, "");
+        if (result < 0) {
+            log_error("Cannot delete a stale Wi-Fi candidate: ", &bus_error);
+            sd_bus_error_free(&bus_error);
+            continue;
+        }
+
+        log::message(LOG_NOTICE, "Deleted a Wi-Fi candidate left by an earlier run: ", path);
+    }
+
+    return 0;
+}
 
 bool NetworkManager::start_async(const hop::wifi::WifiCredentials& credentials,
                                  Callbacks callbacks) {
