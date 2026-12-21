@@ -29,7 +29,7 @@ int CompletionFlag::status() const {
         return m_directory;
     }
 
-    struct stat info{};
+    struct stat info {};
     if (fstatat(m_directory, FLAG_NAME, &info, AT_SYMLINK_NOFOLLOW) < 0) {
         return errno == ENOENT ? 0 : -errno;
     }
