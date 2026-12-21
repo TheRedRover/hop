@@ -1,5 +1,6 @@
 add_library(hop STATIC
     src/security/wipe.cpp
+    src/wifi/credentials.cpp
 )
 target_include_directories(hop PUBLIC include)
 target_link_libraries(hop PRIVATE OpenSSL::Crypto)
