@@ -14,6 +14,7 @@ add_executable(hop_lib_tests
     provisioning/code_names_test.cpp
     provisioning/attempt_id_test.cpp
     provisioning/message_codec_test.cpp
+    provisioning/reply_text_test.cpp
     log/log_test.cpp
 )
 target_link_libraries(hop_lib_tests

@@ -2,6 +2,7 @@ include(zcbor.cmake)
 
 add_library(hop STATIC
     src/provisioning/message_codec.cpp
+    src/provisioning/reply_text.cpp
     src/security/secret.cpp
     src/security/setup_secret.cpp
     src/security/tls_session.cpp

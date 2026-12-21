@@ -6,8 +6,8 @@
 #include "hop/configurator/client.hpp"
 #include "hop/configurator/l2cap_transport.hpp"
 #include "hop/configurator/tls_transport.hpp"
-#include "hop/detail/overloaded.hpp"
 #include "hop/device/device_id.hpp"
+#include "hop/provisioning/reply_text.hpp"
 #include "hop/security/device_key.hpp"
 #include "hop/security/setup_secret.hpp"
 #include "hop/transport/ble/address.hpp"
@@ -211,32 +211,10 @@ std::optional<Client> connect_to_device(const Arguments& args) {
     return Client(std::move(transport));
 }
 
-/** Print one validated reply. */
+/** Print one validated reply in the format that hopd also logs. */
 void print_reply(const Reply& reply) {
-    const auto print = hop::detail::Overloaded{
-        [](const hop::provisioning::Accepted& accepted) {
-            std::printf("accepted %llu\n", static_cast<unsigned long long>(accepted.attempt_id));
-        },
-        [](const hop::provisioning::Progress& progress) {
-            const std::string stage(to_string(progress.stage));
-            std::printf("progress %llu: %s\n", static_cast<unsigned long long>(progress.attempt_id),
-                        stage.c_str());
-        },
-        [](const hop::provisioning::Result& result) {
-            const std::string outcome =
-                result.error_code ? std::string(to_string(*result.error_code)) : "success";
-            std::printf("result %llu: %s\n", static_cast<unsigned long long>(result.attempt_id),
-                        outcome.c_str());
-        },
-        [](const hop::provisioning::Error& error) {
-            const std::string code(to_string(error.code));
-            std::printf("error %llu: %s\n", static_cast<unsigned long long>(error.attempt_id),
-                        code.c_str());
-        },
-    };
-
-    // Print the fields that belong to this reply type.
-    std::visit(print, reply);
+    const std::string line = hop::provisioning::to_string(reply);
+    std::printf("%s\n", line.c_str());
     std::fflush(stdout);
 }
 

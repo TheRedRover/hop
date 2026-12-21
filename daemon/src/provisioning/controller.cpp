@@ -1,5 +1,6 @@
 #include "provisioning/controller.hpp"
 #include "hop/log/log.hpp"
+#include "hop/provisioning/reply_text.hpp"
 #include "provisioning/describe.hpp"
 #include <string>
 #include <utility>
@@ -110,7 +111,7 @@ void Controller::apply_transition(const Transition& transition, std::weak_ptr<Se
 
 void Controller::send_reply(const hop::provisioning::Reply& reply,
                             std::weak_ptr<Session> recipient) {
-    log::message(LOG_DEBUG, "Action: send ", describe(reply));
+    log::message(LOG_DEBUG, "Action: send ", hop::provisioning::to_string(reply));
     if (std::holds_alternative<hop::provisioning::Accepted>(reply) ||
         std::holds_alternative<hop::provisioning::Progress>(reply)) {
         m_waiter = recipient;

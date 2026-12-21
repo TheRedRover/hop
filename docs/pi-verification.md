@@ -58,7 +58,7 @@ attempt ID for each retry. Leave acknowledgement until the last check.
       disconnects during verification or the final `ActiveConnection` points
       elsewhere, the candidate must not be saved or reported as successful.
       The fallback profile must remain intact.
-- [ ] **Reply order.** In the daemon debug log, check that `send Accepted`
+- [ ] **Reply order.** In the daemon debug log, check that `send accepted`
       precedes `start Wi-Fi` for the same attempt ID. A rejected request must
       never start Wi-Fi.
 - [ ] **Lost BLE session.** Disconnect the laptop after `Accepted`. Reconnect
