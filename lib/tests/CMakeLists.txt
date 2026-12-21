@@ -1,4 +1,5 @@
 add_executable(hop_lib_tests
+    device/device_id_test.cpp
     log/log_test.cpp
     security/wipe_test.cpp
 )
