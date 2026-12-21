@@ -1,0 +1,3 @@
+# Protocol enums have a fixed underlying type and must hold codes from newer peers, so a cast
+# to a value without a name is valid.
+Checks: '-clang-analyzer-optin.core.EnumCastOutOfRange'

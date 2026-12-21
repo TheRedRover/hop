@@ -7,8 +7,6 @@ using hop::provisioning::ResultCode;
 
 /** Use readable names in diagnostics, including for codes from a newer peer. */
 TEST(Codes, FormatsKnownAndUnknownCodes) {
-    // A fixed underlying type makes every 64-bit value a valid enum value, so the casts are safe.
-    // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
     EXPECT_EQ(to_string(ProgressStage::Connecting), "Connecting");
     EXPECT_EQ(to_string(static_cast<ProgressStage>(0)), "Unknown");
 
@@ -17,5 +15,4 @@ TEST(Codes, FormatsKnownAndUnknownCodes) {
 
     EXPECT_EQ(to_string(ErrorCode::UnknownAttempt), "UnknownAttempt");
     EXPECT_EQ(to_string(static_cast<ErrorCode>(0)), "Unknown");
-    // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
 }

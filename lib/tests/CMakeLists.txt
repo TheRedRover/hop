@@ -3,6 +3,7 @@ add_executable(hop_lib_tests
     device/device_id_test.cpp
     log/log_test.cpp
     provisioning/codes_test.cpp
+    provisioning/message_codec_test.cpp
     provisioning/messages_test.cpp
     security/wipe_test.cpp
     wifi/credentials_test.cpp
@@ -10,3 +11,8 @@ add_executable(hop_lib_tests
 target_link_libraries(hop_lib_tests PRIVATE hop hop_log GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
+
+add_test(NAME Protocol.MessageSchema
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/protocol/messages_test.py
+            ${PROJECT_SOURCE_DIR}/lib/protocol/messages.cddl)
+set_tests_properties(Protocol.MessageSchema PROPERTIES LABELS "lib;protocol")

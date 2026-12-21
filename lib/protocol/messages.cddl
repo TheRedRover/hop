@@ -1,0 +1,58 @@
+; HOP v1 provisioning messages, exchanged only after authentication.
+; Encode one CBOR map per encrypted message, with numeric keys in strictly
+; increasing order in every map. Reject duplicate keys, unknown fields,
+; unsupported versions and trailing data.
+message = configure / accepted / progress / result / get-result / acknowledge / error
+
+version = 1
+attempt-id = uint
+ssid = bstr .size (1..32)
+
+TYPE-CONFIGURE   = 1
+TYPE-ACCEPTED    = 2
+TYPE-PROGRESS    = 3
+TYPE-RESULT      = 4
+TYPE-GET-RESULT  = 5
+TYPE-ACKNOWLEDGE = 6
+TYPE-ERROR       = 7
+
+; Key 0 holds {version, message type, attempt ID}. Key 1 holds the optional body.
+configure   = {0: {0: version, 1: TYPE-CONFIGURE,   2: attempt-id}, 1: configure-body}
+accepted    = {0: {0: version, 1: TYPE-ACCEPTED,    2: attempt-id}}
+progress    = {0: {0: version, 1: TYPE-PROGRESS,    2: attempt-id}, 1: progress-body}
+result      = {0: {0: version, 1: TYPE-RESULT,      2: attempt-id}, 1: result-body}
+get-result  = {0: {0: version, 1: TYPE-GET-RESULT,  2: attempt-id}}
+acknowledge = {0: {0: version, 1: TYPE-ACKNOWLEDGE, 2: attempt-id}}
+error       = {0: {0: version, 1: TYPE-ERROR,       2: attempt-id}, 1: error-body}
+
+configure-body = {
+    0: ssid,
+    1: personal-auth
+}
+
+; Stage 1 is connecting, which includes getting an IP address.
+; Unknown stages mean the attempt is still running. Only Result ends it.
+progress-stage = uint
+progress-body = {0: progress-stage}
+
+; Result codes: 1 interrupted, 2 authentication failed, 3 network not found,
+; 4 no address, 5 timeout, 6 connection failed. Unknown codes mean failure.
+; Error codes: 1 invalid credentials, 2 attempt active,
+; 3 attempt already completed, 4 configuration closed, 5 unknown attempt.
+error-code = uint
+result-body = success-result / failed-result
+success-result = {0: true}
+failed-result = {0: false, 1: error-code}
+error-body = {0: error-code}
+
+; The C++ code also requires printable UTF-8.
+personal-auth = compatible / sae
+; zcbor checks .size only where a type is defined, as for ssid.
+wpa2-passphrase = tstr .size (8..63)
+wpa3-passphrase = tstr .size (1..128)
+compatible = {1: 1, 2: wpa2-passphrase}  ; WPA2/WPA3 Personal
+sae = {1: 2, 2: wpa3-passphrase}         ; WPA3 only
+
+; Synthetic Configure with attempt ID 42:
+; {0: {0: 1, 1: 1, 2: 42}, 1: {0: h'484F50', 1: {1: 1, 2: "testpass"}}}
+; CBOR: A2 00 A3 00 01 01 01 02 18 2A 01 A2 00 43 48 4F 50 01 A2 01 01 02 68 74 65 73 74 70 61 73 73

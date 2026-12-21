@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hop LANGUAGES CXX)
+project(hop LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,6 +13,7 @@ add_subdirectory(lib)
 
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
     add_subdirectory(lib/tests)
