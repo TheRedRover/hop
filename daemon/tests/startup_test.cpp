@@ -51,6 +51,17 @@ class StartupTest : public testing::Test {
     std::filesystem::path directory;
 };
 
+TEST_F(StartupTest, ReportsMissingConfigurationDirectory) {
+    EXPECT_EXIT(
+        {
+            unsetenv("INVOCATION_ID");
+            unsetenv("CONFIGURATION_DIRECTORY");
+            execl(HOPD_PATH, "hopd", nullptr);
+            _exit(127);
+        },
+        testing::ExitedWithCode(1), "hopd: Cannot find the configuration directory");
+}
+
 TEST_F(StartupTest, ReportsMissingDeviceId) {
     EXPECT_EXIT(run_hopd(), testing::ExitedWithCode(1),
                 "hopd: Cannot read the device ID from \\$CONFIGURATION_DIRECTORY/device-id");

@@ -1,6 +1,7 @@
 #include "ble/advertisement.hpp"
 #include "ble/listener.hpp"
 #include "device/device_id_reader.hpp"
+#include "handle.hpp"
 #include "hop/log/log.hpp"
 #include "hop/security/device_key.hpp"
 #include "hop/security/setup_secret.hpp"
@@ -9,7 +10,6 @@
 #include "provisioning/controller.hpp"
 #include "wifi/network_manager.hpp"
 #include "wifi/profile_cleanup.hpp"
-#include <cerrno>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -23,31 +23,14 @@
 
 namespace {
 
-/** Read the device ID from $CONFIGURATION_DIRECTORY/device-id. systemd sets the variable. */
-std::optional<std::string> read_configured_device_id() {
-    const char* directory = std::getenv("CONFIGURATION_DIRECTORY");
-    if (!directory) {
-        return std::nullopt;
-    }
-
-    std::ifstream file(std::filesystem::path(directory) / "device-id");
+/** Read the device ID from the device-id file in the configuration directory. */
+std::optional<std::string> read_configured_device_id(const std::filesystem::path& directory) {
+    std::ifstream file(directory / "device-id");
     if (!file) {
         return std::nullopt;
     }
 
     return hop::daemon::device::read_device_id(file);
-}
-
-/** Read the setup secret from $CONFIGURATION_DIRECTORY/setup-secret. */
-std::optional<hop::security::Secret> read_configured_setup_secret(int& error) {
-    const char* directory = std::getenv("CONFIGURATION_DIRECTORY");
-    if (!directory) {
-        error = -ENOENT;
-        return std::nullopt;
-    }
-
-    const auto path = std::filesystem::path(directory) / "setup-secret";
-    return hop::security::read_setup_secret(path.c_str(), error);
 }
 
 using hop::daemon::provisioning::CompletionFlag;
@@ -80,33 +63,19 @@ class LoopService final : public hop::daemon::provisioning::Service {
     const CompletionFlag& m_flag;
 };
 
-/** Release the event loop. */
-struct EventReleaser {
-    /** Drop the owned event loop reference. */
-    void operator()(sd_event* event) const noexcept {
-        sd_event_unref(event);
-    }
-};
+/** The event loop that runs every callback of the daemon. */
+using EventLoop = hop::daemon::Handle<sd_event, sd_event_unref>;
 
-using EventPtr = std::unique_ptr<sd_event, EventReleaser>;
-
-/** Flush pending messages and close the bus. */
-struct BusCloser {
-    /** Flush outgoing messages before closing the system bus. */
-    void operator()(sd_bus* bus) const noexcept {
-        sd_bus_flush_close_unref(bus);
-    }
-};
-
-using BusPtr = std::unique_ptr<sd_bus, BusCloser>;
+/** The system bus. Releasing it flushes outgoing messages before closing it. */
+using SystemBus = hop::daemon::Handle<sd_bus, sd_bus_flush_close_unref>;
 
 /** Daemon resources in dependency order. Destruction releases each user before its dependencies. */
 struct Daemon {
     /** Keys every TLS session. */
     hop::security::DeviceKey device_key;
-    EventPtr event;
+    EventLoop event;
     /** Closed before the loop is released. */
-    BusPtr bus;
+    SystemBus bus;
     /** Stops the loop. */
     std::unique_ptr<LoopService> service;
     /** Uses the bus, the loop and the service. */
@@ -120,7 +89,16 @@ struct Daemon {
 
 /** Skip completed setup or run until acknowledgement, shutdown or failure. */
 int main() {
-    const auto device_id = read_configured_device_id();
+    // systemd sets both directories from ConfigurationDirectory= and StateDirectory=.
+    const char* configuration = std::getenv("CONFIGURATION_DIRECTORY");
+    if (!configuration) {
+        hop::log::message(LOG_ERR,
+                          "Cannot find the configuration directory: $CONFIGURATION_DIRECTORY is "
+                          "not set");
+        return EXIT_FAILURE;
+    }
+
+    const auto device_id = read_configured_device_id(configuration);
     if (!device_id) {
         hop::log::message(LOG_ERR,
                           "Cannot read the device ID from $CONFIGURATION_DIRECTORY/device-id");
@@ -128,7 +106,8 @@ int main() {
     }
 
     int error = 0;
-    auto setup_secret = read_configured_setup_secret(error);
+    const auto secret_path = std::filesystem::path(configuration) / "setup-secret";
+    auto setup_secret = hop::security::read_setup_secret(secret_path.c_str(), error);
     if (!setup_secret) {
         hop::log::failure(
             "Cannot read the setup secret from $CONFIGURATION_DIRECTORY/setup-secret: ", error);
@@ -156,14 +135,12 @@ int main() {
     Daemon daemon;
     daemon.device_key = {*device_id, std::move(*setup_secret)};
 
-    sd_event* raw_event = nullptr;
-    error = sd_event_new(&raw_event);
+    error = sd_event_new(daemon.event.put());
     if (error < 0) {
         hop::log::failure("Cannot create the event loop: ", error);
         return EXIT_FAILURE;
     }
 
-    daemon.event.reset(raw_event);
     sd_event* const event = daemon.event.get();
     // Block SIGTERM and SIGINT and stop the loop with a success status when one arrives.
     error = sd_event_set_signal_exit(event, true);
@@ -172,14 +149,12 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    sd_bus* raw_bus = nullptr;
-    error = sd_bus_open_system(&raw_bus);
+    error = sd_bus_open_system(daemon.bus.put());
     if (error < 0) {
         hop::log::failure("Cannot open system D-Bus: ", error);
         return EXIT_FAILURE;
     }
 
-    daemon.bus.reset(raw_bus);
     sd_bus* const bus = daemon.bus.get();
     error = sd_bus_attach_event(bus, event, SD_EVENT_PRIORITY_NORMAL);
     if (error < 0) {
