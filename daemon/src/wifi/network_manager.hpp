@@ -6,6 +6,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
 
@@ -82,6 +83,35 @@ class NetworkManager final : public Activation {
     /** Start the grace period for a request for secrets. */
     int start_secrets_timer();
 
+    /** Verify both new and recovered connections under the original connection deadline. */
+    void verify_connection();
+
+    /** Fetch one property without blocking BLE or timer callbacks. */
+    void get_property(const std::string& path, std::string_view interface, const char* name,
+                      sd_bus_message_handler_t handler);
+
+    /** Stop for recovery on a failed D-Bus call or malformed verification reply. */
+    [[nodiscard]]
+    bool verification_ok(int result, std::string_view operation);
+
+    /** Check that the selected device still owns the expected activation. */
+    void on_active_path(sd_bus_message* reply);
+
+    /** Match the active connection to this attempt's profile and UUID. */
+    void on_active_properties(sd_bus_message* reply);
+
+    /** Recover the expected SSID from the profile and compare it with any live request. */
+    void on_profile_settings(sd_bus_message* reply);
+
+    /** Locate the access point currently associated with the selected device. */
+    void on_access_point(sd_bus_message* reply);
+
+    /** Compare the actual network name byte for byte with the profile. */
+    void on_ssid(sd_bus_message* reply);
+
+    /** Confirm a usable address on the candidate's IPv4 configuration. */
+    void on_addresses(sd_bus_message* reply);
+
     /** Write the active profile to disk. Success is reported from on_saved(). */
     void save_profile_async();
 
@@ -97,14 +127,26 @@ class NetworkManager final : public Activation {
     std::string m_device;
     Timeouts m_timeouts;
 
-    /** Only Connecting consumes device state changes. */
-    enum class Phase { Activating, Recovering, Connecting, Saving, Deleting };
+    /** Recheck the device after the last asynchronous verification read. */
+    enum class Phase {
+        Activating,
+        Recovering,
+        Connecting,
+        Verifying,
+        Rechecking,
+        Saving,
+        Deleting
+    };
 
     /** All registrations expire together before notifying the caller. */
     struct Operation {
         Phase phase;
         Callbacks callbacks;
         std::string profile;
+        std::string active;
+        ConnectionUuid uuid{};
+        std::string ssid;
+        std::string ipv4;
         std::optional<hop::provisioning::ResultCode> cleanup;
         event::BusSlot call;
         event::BusSlot state_match;

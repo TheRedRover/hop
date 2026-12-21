@@ -12,6 +12,9 @@ namespace hop::daemon::wifi::nm {
 
 inline constexpr std::uint32_t NM_DEVICE_TYPE_WIFI = 2;
 
+/** State of an active connection, distinct from the device state. */
+inline constexpr std::uint32_t NM_ACTIVE_CONNECTION_STATE_ACTIVATED = 2;
+
 /** Device states in the Device.StateChanged signal. */
 inline constexpr std::uint32_t NM_DEVICE_STATE_PREPARE = 40;
 inline constexpr std::uint32_t NM_DEVICE_STATE_NEED_AUTH = 60;

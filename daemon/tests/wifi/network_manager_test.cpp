@@ -30,6 +30,10 @@ constexpr std::string_view WIFI_DEVICE = "/org/freedesktop/NetworkManager/Device
 constexpr std::string_view PROFILE = "/org/freedesktop/NetworkManager/Settings/7";
 constexpr std::string_view OTHER_PROFILE = "/org/freedesktop/NetworkManager/Settings/2";
 constexpr std::string_view ACTIVE = "/org/freedesktop/NetworkManager/ActiveConnection/5";
+inline constexpr std::string_view OTHER_ACTIVE =
+    "/org/freedesktop/NetworkManager/ActiveConnection/6";
+inline constexpr std::string_view ACCESS_POINT = "/org/freedesktop/NetworkManager/AccessPoint/4";
+inline constexpr std::string_view IP4 = "/org/freedesktop/NetworkManager/IP4Config/1";
 constexpr std::string_view PROFILE_UUID = "12345678-9abc-def0-1234-56789abcdef0";
 
 // Device states the adapter passes through without acting on them.
@@ -67,6 +71,18 @@ class FakeNetworkManager {
     bool fail_lookup = false;
     std::uint32_t device_state = DISCONNECTED;
     std::string_view active_profile = "/";
+    std::string_view active_path = ACTIVE;
+    std::string_view active_uuid = PROFILE_UUID;
+    std::uint32_t active_state = 2;
+    bool binary_ssid = false;
+    bool disconnect_during_verification = false;
+    std::string_view ipv4_path = IP4;
+    std::string_view address = "192.168.1.20";
+    bool replace_after_lookup = false;
+    bool replace_after_address = false;
+    bool wrong_profile_ssid = false;
+    bool wrong_ap_ssid = false;
+    bool deny_settings = false;
 
     /** Read after stop(). */
     std::string activated_device;
@@ -139,6 +155,7 @@ class FakeNetworkManager {
     }
 
     void emit(StateChange change) {
+        device_state = change.state;
         sd_bus_emit_signal(m_bus, WIFI_DEVICE.data(), "org.freedesktop.NetworkManager.Device",
                            "StateChanged", "uuu", change.state, 0U, change.reason);
     }
@@ -167,6 +184,24 @@ class FakeNetworkManager {
 
         if (member == "AddAndActivateConnection2") {
             return fake->activate(call);
+        }
+
+        if (member == "GetAll" && path == ACTIVE) {
+            return sd_bus_reply_method_return(
+                call, "a{sv}", 5, "Connection", "o", fake->active_profile.data(), "Uuid", "s",
+                fake->active_uuid.data(), "State", "u", fake->active_state, "Ip4Config", "o",
+                fake->ipv4_path.data(), "Default", "b", 0);
+        }
+
+        if (member == "GetSettings" && path == PROFILE) {
+            if (fake->deny_settings) {
+                return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+            }
+
+            return sd_bus_reply_method_return(
+                call, "a{sa{sv}}", 2, "connection", 1, "uuid", "s", PROFILE_UUID.data(),
+                "802-11-wireless", 2, "mode", "s", "infrastructure", "ssid", "ay", 7, 'h', 'o', 'p',
+                fake->binary_ssid ? 0 : '-', 'd', 'e', fake->wrong_profile_ssid ? 'x' : 'v');
         }
 
         if (member == "GetConnectionByUuid") {
@@ -225,12 +260,46 @@ class FakeNetworkManager {
         }
 
         if (property == "ActiveConnection") {
-            const std::string_view active = active_profile == "/" ? "/" : ACTIVE;
+            const std::string_view active = active_profile == "/" ? "/" : active_path;
             return sd_bus_reply_method_return(call, "v", "o", active.data());
         }
 
         if (property == "Connection" && path == ACTIVE) {
-            return sd_bus_reply_method_return(call, "v", "o", active_profile.data());
+            const int result = sd_bus_reply_method_return(call, "v", "o", active_profile.data());
+            if (replace_after_lookup) {
+                active_profile = OTHER_PROFILE;
+                emit({NM_DEVICE_STATE_ACTIVATED});
+            }
+
+            return result;
+        }
+
+        if (property == "ActiveAccessPoint" && path == WIFI_DEVICE) {
+            return sd_bus_reply_method_return(call, "v", "o", ACCESS_POINT.data());
+        }
+
+        if (property == "Ssid" && path == ACCESS_POINT) {
+            return sd_bus_reply_method_return(call, "v", "ay", 7, 'h', 'o', 'p',
+                                              binary_ssid ? 0 : '-', 'd', 'e',
+                                              wrong_ap_ssid ? 'x' : 'v');
+        }
+
+        if (property == "AddressData" && path == IP4) {
+            if (disconnect_during_verification) {
+                emit({DISCONNECTED});
+            }
+
+            if (replace_after_address) {
+                active_path = OTHER_ACTIVE;
+            }
+
+            if (address.empty()) {
+                return sd_bus_reply_method_return(call, "v", "aa{sv}", 0);
+            }
+
+            return sd_bus_reply_method_return(call, "v", "aa{sv}", 2, 1, "address", "s",
+                                              "169.254.3.4", 2, "prefix", "u", 24U, "address", "s",
+                                              address.data());
         }
 
         return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_PROPERTY, "Not faked");
@@ -262,6 +331,10 @@ class FakeNetworkManager {
         }
 
         profile_exists = true;
+        if (active_profile == "/") {
+            active_profile = PROFILE;
+        }
+
         const int result =
             sd_bus_reply_method_return(call, "ooa{sv}", PROFILE.data(), ACTIVE.data(), 0);
 
@@ -327,10 +400,11 @@ class NetworkManagerTest : public ::testing::Test {
         create_error = error;
     }
 
-    Outcome start_and_wait() {
-        return run([this](auto callbacks) {
+    Outcome start_and_wait(std::string ssid = "hop-dev") {
+        return run([this, &ssid](auto callbacks) {
             return adapter->start_async(
-                ACTIVATION, {"hop-dev", PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
+                ACTIVATION,
+                {std::move(ssid), PersonalAuth("passphrase", PersonalSecurity::Wpa3Only)},
                 std::move(callbacks));
         });
     }
@@ -638,3 +712,136 @@ TEST_F(NetworkManagerTest, ReportsReplacedConnectionAsInterrupted) {
     EXPECT_TRUE(outcome.profile_deleted_first);
     EXPECT_FALSE(fake->saved_to_disk);
 }
+
+TEST_F(NetworkManagerTest, PreservesEmbeddedZerosInTheSsid) {
+    fake->binary_ssid = true;
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    create();
+
+    const auto outcome = start_and_wait(std::string("hop\0dev", 7));
+    EXPECT_FALSE(outcome.lookup_failed);
+    EXPECT_FALSE(outcome.failure);
+    EXPECT_TRUE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, DoesNotWriteOrDeleteAReusedPathWithAnotherUuid) {
+    fake->active_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    create();
+
+    EXPECT_TRUE(start_and_wait().lookup_failed);
+    EXPECT_FALSE(fake->saved_to_disk);
+    EXPECT_FALSE(fake->deleted);
+}
+
+TEST_F(NetworkManagerTest, RejectsAnInactiveConnectionDespiteTheDeviceSignal) {
+    fake->active_state = 3;
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    create();
+
+    EXPECT_EQ(start_and_wait().failure, ResultCode::Interrupted);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, CancelsPendingVerificationAfterDisconnect) {
+    fake->disconnect_during_verification = true;
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    create();
+
+    const auto outcome = start_and_wait();
+    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
+    EXPECT_TRUE(outcome.profile_deleted_first);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, RejectsActivationOfAnotherProfile) {
+    fake->active_profile = OTHER_PROFILE;
+    fake->states_after_activation = {
+        {NM_DEVICE_STATE_PREPARE}, {DISCONNECTED}, {NM_DEVICE_STATE_ACTIVATED}};
+    create();
+
+    const auto outcome = start_and_wait();
+    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
+    EXPECT_TRUE(outcome.profile_deleted_first);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, RechecksTheProfileAfterRecoveryStartsWaiting) {
+    fake->profile_exists = true;
+    fake->device_state = CONFIG;
+    fake->active_profile = PROFILE;
+    fake->replace_after_lookup = true;
+    create();
+
+    const auto outcome = find_outcome_and_wait();
+    EXPECT_EQ(outcome.failure, ResultCode::Interrupted);
+    EXPECT_TRUE(outcome.profile_deleted_first);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, RejectsAReplacedActivationOfTheSameProfile) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    fake->replace_after_address = true;
+    create();
+
+    EXPECT_EQ(start_and_wait().failure, ResultCode::Interrupted);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, ChecksTheRequestedSsidEvenWhenProfileAndAccessPointAgree) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    fake->wrong_profile_ssid = true;
+    fake->wrong_ap_ssid = true;
+    create();
+
+    EXPECT_EQ(start_and_wait().failure, ResultCode::AssociationFailed);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, ComparesTheAccessPointWithTheRecoveredProfile) {
+    fake->profile_exists = true;
+    fake->device_state = NM_DEVICE_STATE_ACTIVATED;
+    fake->active_profile = PROFILE;
+    fake->wrong_ap_ssid = true;
+    create();
+
+    EXPECT_EQ(find_outcome_and_wait().failure, ResultCode::AssociationFailed);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, CannotVerifySettingsLeavesTheCandidateForRecovery) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    fake->deny_settings = true;
+    create();
+
+    EXPECT_TRUE(start_and_wait().lookup_failed);
+    EXPECT_FALSE(fake->deleted);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+TEST_F(NetworkManagerTest, RejectsMissingIpConfiguration) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    fake->ipv4_path = "/";
+    create();
+
+    EXPECT_EQ(start_and_wait().failure, ResultCode::NoAddress);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+class UnusableAddressTest : public NetworkManagerTest,
+                            public testing::WithParamInterface<const char*> {};
+
+TEST_P(UnusableAddressTest, RejectsActivationWithoutUsableIPv4) {
+    fake->states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    fake->address = GetParam();
+    create();
+
+    const auto outcome = start_and_wait();
+    EXPECT_EQ(outcome.failure, ResultCode::NoAddress);
+    EXPECT_TRUE(outcome.profile_deleted_first);
+    EXPECT_FALSE(fake->saved_to_disk);
+}
+
+INSTANTIATE_TEST_SUITE_P(Wifi, UnusableAddressTest,
+                         testing::Values("", "0.0.0.0", "127.0.0.1", "169.254.1.2", "224.0.0.1",
+                                         "255.255.255.255", "bad"));

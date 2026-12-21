@@ -1,6 +1,7 @@
 #include "wifi/network_manager.hpp"
 #include "event/callback.hpp"
 #include "hop/log/log.hpp"
+#include "wifi/connection_properties.hpp"
 #include "wifi/failure_reason.hpp"
 #include "wifi/nm_abi.hpp"
 #include "wifi/profile_settings.hpp"
@@ -26,6 +27,11 @@ inline constexpr std::string_view MANAGER_INTERFACE = "org.freedesktop.NetworkMa
 inline constexpr std::string_view DEVICE_INTERFACE = "org.freedesktop.NetworkManager.Device";
 inline constexpr std::string_view ACTIVE_INTERFACE =
     "org.freedesktop.NetworkManager.Connection.Active";
+inline constexpr std::string_view PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+inline constexpr std::string_view WIRELESS_INTERFACE =
+    "org.freedesktop.NetworkManager.Device.Wireless";
+inline constexpr std::string_view AP_INTERFACE = "org.freedesktop.NetworkManager.AccessPoint";
+inline constexpr std::string_view IP4_INTERFACE = "org.freedesktop.NetworkManager.IP4Config";
 inline constexpr std::string_view SETTINGS_PATH = "/org/freedesktop/NetworkManager/Settings";
 inline constexpr std::string_view SETTINGS_INTERFACE = "org.freedesktop.NetworkManager.Settings";
 inline constexpr std::string_view PROFILE_INTERFACE =
@@ -45,12 +51,12 @@ int get_path_property(sd_bus* bus, const std::string& path, std::string_view int
 
     const char* text = nullptr;
     result = sd_bus_message_read(reply, "o", &text);
-    if (result >= 0) {
+    if (result > 0) {
         value = text;
     }
 
     sd_bus_message_unref(reply);
-    return result;
+    return result == 0 ? -EBADMSG : result;
 }
 
 /** Log a failed D-Bus call without the message that carried it. */
@@ -144,7 +150,11 @@ bool NetworkManager::start_async(ActivationId activation, hop::wifi::WifiCredent
     if (m_operation) {
         return false;
     }
+
     m_operation.emplace().phase = Phase::Activating;
+    m_operation->uuid = activation.profile_uuid;
+    m_operation->ssid = credentials.ssid;
+
     sd_bus_message* call = nullptr;
     int result =
         sd_bus_message_new_method_call(m_bus, &call, SERVICE.data(), MANAGER_PATH.data(),
@@ -197,7 +207,10 @@ bool NetworkManager::find_outcome_async(ActivationId activation, Callbacks callb
     if (m_operation) {
         return false;
     }
+
     m_operation.emplace().phase = Phase::Recovering;
+    m_operation->uuid = activation.profile_uuid;
+
     std::array<char, 37> uuid{};
     uuid_unparse_lower(activation.profile_uuid.data(), uuid.data());
 
@@ -238,13 +251,14 @@ void NetworkManager::on_profile_found(sd_bus_message* reply) {
 void NetworkManager::check_device(sd_bus_message* reply) {
     const char* profile = nullptr;
     int result = sd_bus_message_read(reply, "o", &profile);
-    if (result < 0) {
-        log::failure("Cannot read the Wi-Fi profile path: ", result);
+    if (result <= 0 || std::string_view(profile) == "/") {
+        log::failure("Cannot read the Wi-Fi profile path: ", result < 0 ? result : -EBADMSG);
         report_unresolved();
         return;
     }
 
     m_operation->profile = profile;
+
     if (m_operation->cleanup) {
         fail_async(*m_operation->cleanup);
         return;
@@ -279,32 +293,34 @@ void NetworkManager::check_device(sd_bus_message* reply) {
         return;
     }
 
+    m_operation->active = std::move(active);
     m_operation->phase = Phase::Connecting;
 
-    const bool connecting =
-        state >= nm::NM_DEVICE_STATE_PREPARE && state < nm::NM_DEVICE_STATE_ACTIVATED;
-
-    if (active_profile != m_operation->profile) {
+    if (active_profile != m_operation->profile || state < nm::NM_DEVICE_STATE_PREPARE ||
+        state > nm::NM_DEVICE_STATE_ACTIVATED) {
         log::message(LOG_INFO, "The interrupted Wi-Fi connection is not active");
         fail_async(ResultCode::Interrupted);
-    } else if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
-        save_profile_async();
-    } else if (!connecting) {
-        fail_async(ResultCode::Interrupted);
-    } else {
-        // Still connecting: wait for the outcome as start_async() does.
-        log::message(LOG_INFO, "Waiting for the interrupted Wi-Fi connection");
-        result = sd_event_add_time_relative(m_event, m_operation->timer.put(), CLOCK_MONOTONIC,
-                                            m_timeouts.connection.count(), 0,
-                                            event::time_handler<&NetworkManager::on_timeout>, this);
-        if (result >= 0 && state == nm::NM_DEVICE_STATE_NEED_AUTH) {
-            result = start_secrets_timer();
-        }
+        return;
+    }
 
-        if (result < 0) {
-            log::failure("Cannot start the Wi-Fi timer: ", result);
-            fail_async(ResultCode::Interrupted);
-        }
+    // Verification also needs a deadline when recovery finds an already activated device.
+    result = sd_event_add_time_relative(m_event, m_operation->timer.put(), CLOCK_MONOTONIC,
+                                        m_timeouts.connection.count(), 0,
+                                        event::time_handler<&NetworkManager::on_timeout>, this);
+    if (result >= 0 && state == nm::NM_DEVICE_STATE_NEED_AUTH) {
+        result = start_secrets_timer();
+    }
+
+    if (result < 0) {
+        log::failure("Cannot start the Wi-Fi timer: ", result);
+        report_unresolved();
+        return;
+    }
+
+    if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
+        verify_connection();
+    } else {
+        log::message(LOG_INFO, "Waiting for the interrupted Wi-Fi connection");
     }
 }
 
@@ -329,14 +345,16 @@ void NetworkManager::on_activation_started(sd_bus_message* reply) {
     }
 
     const char* profile = nullptr;
-    const int result = sd_bus_message_read(reply, "o", &profile);
-    if (result < 0) {
-        log::failure("Cannot read the Wi-Fi profile path: ", result);
+    const char* active = nullptr;
+    const int result = sd_bus_message_read(reply, "oo", &profile, &active);
+    if (result <= 0 || std::string_view(profile) == "/" || std::string_view(active) == "/") {
+        log::failure("Cannot read the Wi-Fi activation paths: ", result < 0 ? result : -EBADMSG);
         report_unresolved();
         return;
     }
 
     m_operation->profile = profile;
+    m_operation->active = active;
     m_operation->phase = Phase::Connecting;
     log::message(LOG_DEBUG, "Wi-Fi profile: ", m_operation->profile);
 }
@@ -353,8 +371,14 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
                  std::to_string(previous) + " -> " + std::to_string(state) + ", reason " +
                      std::to_string(reason));
 
-    // NetworkManager replies to the request before the device changes state. If a change still
-    // came first, it is ignored and the timeout reports the attempt.
+    // A disconnect invalidates the snapshot even if another activation follows immediately.
+    if (m_operation->phase == Phase::Verifying || m_operation->phase == Phase::Rechecking) {
+        if (state != nm::NM_DEVICE_STATE_ACTIVATED) {
+            fail_async(ResultCode::Interrupted);
+        }
+        return;
+    }
+
     if (m_operation->phase != Phase::Connecting) {
         return;
     }
@@ -363,7 +387,7 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
     m_operation->secrets_timer.reset();
 
     if (state == nm::NM_DEVICE_STATE_ACTIVATED) {
-        save_profile_async();
+        verify_connection();
     } else if (state == nm::NM_DEVICE_STATE_NEED_AUTH) {
         const int result = start_secrets_timer();
         if (result < 0) {
@@ -373,6 +397,160 @@ void NetworkManager::on_device_state(sd_bus_message* signal) {
     } else if (state == nm::NM_DEVICE_STATE_FAILED) {
         fail_async(result_for_device_failure(reason));
     }
+}
+
+bool NetworkManager::verification_ok(int result, std::string_view operation) {
+    if (result >= 0) {
+        return true;
+    }
+
+    // A bus error gives no evidence that the candidate failed. Keep its UUID for recovery.
+    log::failure(operation, result);
+    report_unresolved();
+    return false;
+}
+
+void NetworkManager::get_property(const std::string& path, std::string_view interface,
+                                  const char* name, sd_bus_message_handler_t handler) {
+    const int result = sd_bus_call_method_async(m_bus, m_operation->call.put(), SERVICE.data(),
+                                                path.c_str(), PROPERTIES_INTERFACE.data(), "Get",
+                                                handler, this, "ss", interface.data(), name);
+    if (result < 0) {
+        log::failure(std::string("Cannot request ") + name + ": ", result);
+        report_unresolved();
+    }
+}
+
+void NetworkManager::verify_connection() {
+    m_operation->phase = Phase::Verifying;
+    get_property(m_device, DEVICE_INTERFACE, "ActiveConnection",
+                 event::bus_handler<&NetworkManager::on_active_path>);
+}
+
+void NetworkManager::on_active_path(sd_bus_message* reply) {
+    const char* path = nullptr;
+    int result = sd_bus_message_read(reply, "v", "o", &path);
+    if (!verification_ok(result == 0 ? -EBADMSG : result, "Cannot read ActiveConnection: ")) {
+        return;
+    }
+
+    if (m_operation->active != path) {
+        fail_async(ResultCode::Interrupted);
+        return;
+    }
+
+    if (m_operation->phase == Phase::Rechecking) {
+        save_profile_async();
+        return;
+    }
+
+    result = sd_bus_call_method_async(m_bus, m_operation->call.put(), SERVICE.data(), path,
+                                      PROPERTIES_INTERFACE.data(), "GetAll",
+                                      event::bus_handler<&NetworkManager::on_active_properties>,
+                                      this, "s", ACTIVE_INTERFACE.data());
+    if (result < 0) {
+        log::failure("Cannot request active connection properties: ", result);
+        report_unresolved();
+    }
+}
+
+void NetworkManager::on_active_properties(sd_bus_message* reply) {
+    ConnectionProperties active;
+    if (!verification_ok(read_connection_properties(reply, active),
+                         "Cannot read active connection properties: ")) {
+        return;
+    }
+
+    if (!active.activated || active.profile != m_operation->profile) {
+        fail_async(ResultCode::Interrupted);
+        return;
+    }
+
+    ConnectionUuid uuid{};
+    if (uuid_parse(active.uuid.c_str(), uuid.data()) != 0 || uuid != m_operation->uuid) {
+        // NetworkManager may have restarted and reused an object path. Never delete by it.
+        log::message(LOG_ERR, "Cannot confirm the active Wi-Fi profile UUID");
+        report_unresolved();
+        return;
+    }
+
+    if (active.ipv4.empty() || active.ipv4 == "/") {
+        fail_async(ResultCode::NoAddress);
+        return;
+    }
+
+    m_operation->ipv4 = std::move(active.ipv4);
+    const int result = sd_bus_call_method_async(
+        m_bus, m_operation->call.put(), SERVICE.data(), m_operation->profile.c_str(),
+        PROFILE_INTERFACE.data(), "GetSettings",
+        event::bus_handler<&NetworkManager::on_profile_settings>, this, "");
+    if (result < 0) {
+        log::failure("Cannot request Wi-Fi profile settings: ", result);
+        report_unresolved();
+    }
+}
+
+void NetworkManager::on_profile_settings(sd_bus_message* reply) {
+    std::string ssid;
+    if (!verification_ok(read_profile_ssid(reply, ssid), "Cannot read Wi-Fi profile settings: ")) {
+        return;
+    }
+
+    if (ssid.empty() || (!m_operation->ssid.empty() && m_operation->ssid != ssid)) {
+        fail_async(ResultCode::AssociationFailed);
+        return;
+    }
+
+    // Recovery has only the UUID, so use the SSID from the verified profile.
+    m_operation->ssid = std::move(ssid);
+    get_property(m_device, WIRELESS_INTERFACE, "ActiveAccessPoint",
+                 event::bus_handler<&NetworkManager::on_access_point>);
+}
+
+void NetworkManager::on_access_point(sd_bus_message* reply) {
+    const char* path = nullptr;
+    const int result = sd_bus_message_read(reply, "v", "o", &path);
+    if (!verification_ok(result == 0 ? -EBADMSG : result, "Cannot read ActiveAccessPoint: ")) {
+        return;
+    }
+
+    if (std::string_view(path) == "/") {
+        fail_async(ResultCode::AssociationFailed);
+        return;
+    }
+
+    get_property(path, AP_INTERFACE, "Ssid", event::bus_handler<&NetworkManager::on_ssid>);
+}
+
+void NetworkManager::on_ssid(sd_bus_message* reply) {
+    std::string ssid;
+    if (!verification_ok(read_ssid(reply, ssid), "Cannot read access point SSID: ")) {
+        return;
+    }
+
+    if (ssid != m_operation->ssid) {
+        fail_async(ResultCode::AssociationFailed);
+        return;
+    }
+
+    get_property(m_operation->ipv4, IP4_INTERFACE, "AddressData",
+                 event::bus_handler<&NetworkManager::on_addresses>);
+}
+
+void NetworkManager::on_addresses(sd_bus_message* reply) {
+    const int result = has_ipv4_address(reply);
+    if (!verification_ok(result, "Cannot read IPv4 AddressData: ")) {
+        return;
+    }
+
+    if (result == 0) {
+        fail_async(ResultCode::NoAddress);
+        return;
+    }
+
+    m_operation->phase = Phase::Rechecking;
+    get_property(m_device, DEVICE_INTERFACE, "ActiveConnection",
+                 event::bus_handler<&NetworkManager::on_active_path>);
 }
 
 void NetworkManager::save_profile_async() {
