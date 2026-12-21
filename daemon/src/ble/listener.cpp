@@ -86,12 +86,9 @@ void Listener::on_incoming(int fd) {
         return;
     }
 
-    std::uint16_t receive_mtu = 0;
-    std::uint16_t send_mtu = 0;
-    socklen_t mtu_length = sizeof(receive_mtu);
-    if (getsockopt(connection, SOL_BLUETOOTH, kernel::BT_RCVMTU, &receive_mtu, &mtu_length) < 0 ||
-        getsockopt(connection, SOL_BLUETOOTH, kernel::BT_SNDMTU, &send_mtu, &mtu_length) < 0) {
-        log::failure("Cannot read the connection MTU: ", -errno);
+    hop::transport::ble::Mtu mtu;
+    if (const int result = hop::transport::ble::read_mtu(connection, mtu); result < 0) {
+        log::failure("Cannot read the connection MTU: ", result);
         close(connection);
         return;
     }
@@ -100,7 +97,7 @@ void Listener::on_incoming(int fd) {
     // a late reply for the previous configurator is dropped.
     int error = 0;
     m_connection =
-        Connection::create(m_event, connection, receive_mtu, send_mtu, m_key, m_handler, error);
+        Connection::create(m_event, connection, mtu.receive, mtu.send, m_key, m_handler, error);
     if (!m_connection) {
         log::failure("Cannot start the connection: ", error);
         return;

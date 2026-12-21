@@ -89,17 +89,14 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const hop::transport::ble
         return nullptr;
     }
 
-    socklen_t length = sizeof(transport->m_send_mtu);
-    if (getsockopt(fd, SOL_BLUETOOTH, kernel::BT_SNDMTU, &transport->m_send_mtu, &length) < 0 ||
-        getsockopt(fd, SOL_BLUETOOTH, kernel::BT_RCVMTU, &transport->m_receive_mtu, &length) < 0) {
-        error = -errno;
+    hop::transport::ble::Mtu mtu;
+    error = hop::transport::ble::read_mtu(fd, mtu);
+    if (error < 0) {
         return nullptr;
     }
 
-    if (!transport->m_send_mtu || !transport->m_receive_mtu) {
-        error = -EPROTO;
-        return nullptr;
-    }
+    transport->m_send_mtu = mtu.send;
+    transport->m_receive_mtu = mtu.receive;
 
     // Later calls block. receive_packet() still waits with a timeout.
     const int flags = fcntl(fd, F_GETFL);

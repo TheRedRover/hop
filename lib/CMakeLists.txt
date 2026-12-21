@@ -6,6 +6,7 @@ add_library(hop STATIC
     src/security/setup_secret.cpp
     src/security/tls_session.cpp
     src/transport/ble/address.cpp
+    src/transport/ble/l2cap.cpp
     src/transport/ble/local_name.cpp
     src/wifi/credentials.cpp
 )
