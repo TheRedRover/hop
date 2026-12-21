@@ -31,7 +31,7 @@ configure-body = {
 }
 
 ; Treat unknown stages as ongoing work. Only Result ends an attempt.
-; 1 connecting, 2 obtaining an address.
+; 1 connecting to the network, including getting an IP address.
 progress-stage = uint
 progress-body = {0: progress-stage}
 

@@ -8,10 +8,8 @@ namespace hop::provisioning {
 
 /** Nonterminal stages in Progress messages. The configurator treats unknown ones as ongoing. */
 enum class ProgressStage : std::uint64_t {
-    /** The device is connecting to the access point. */
+    /** The device is joining the network, which includes getting an IP address. */
     Connecting = 1,
-    /** The device is waiting for a usable IP address. */
-    ObtainingAddress = 2,
 };
 
 /** Return a diagnostic name for a progress stage. */
@@ -20,8 +18,6 @@ constexpr std::string_view to_string(ProgressStage stage) noexcept {
     switch (stage) {
         case ProgressStage::Connecting:
             return "Connecting";
-        case ProgressStage::ObtainingAddress:
-            return "ObtainingAddress";
     }
 
     return "Unknown";

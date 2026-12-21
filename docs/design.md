@@ -197,8 +197,8 @@ lines of code and tests for a rare case whose answer is a retry.
 setup with the profile already saved. A retry with the same SSID saves a second
 profile for that network.
 
-**Planned (A.4):** report the real progress stage, and close setup on its own
-when `Configured` is not acknowledged within a recovery window.
+**Planned (A.4):** close setup on its own when `Configured` is not acknowledged
+within a recovery window.
 
 ### D6. Wi-Fi activation through NetworkManager
 
@@ -293,7 +293,10 @@ generic failure.
 | 5 | Timeout | 5 | Unused |
 | 6 | AssociationFailed | 6 | UnknownAttempt |
 
-Progress stages: 1 Connecting, 2 ObtainingAddress.
+Progress stages: 1 Connecting. It lasts until the result and includes getting
+an IP address. Finer stages would not change what the technician does, and a
+newer device can still add them because an unknown stage counts as ongoing
+work.
 
 ## Plan
 
@@ -301,8 +304,8 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
   - A.1 Shared codes (done).
   - A.2 State file format (done, later removed: attempts live in memory).
   - A.3 Provisioning machine and controller (done).
-  - A.4 Progress stages and the recovery window: close setup on its own when
-    `Configured` is not acknowledged in time.
+  - A.4 Recovery window: close setup on its own when `Configured` is not
+    acknowledged in time.
   - A.5 Documentation.
 - B. End-to-end risk check:
   - B.1 sd-event main loop (done).
