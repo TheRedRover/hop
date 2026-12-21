@@ -146,14 +146,13 @@ reads carry values up to 512 bytes, which fits every TLS flight.
 The daemon handles one event at a time on a single thread. The logic is split
 in two:
 
-- `provisioning::StateMachine` decides. It is a Mealy machine: for the current state
-  and one event it returns the next state and a list of actions. It does no
-  I/O.
-- `provisioning::Controller` executes. It saves the next state, enters it and
-  only then executes the actions: replies to the configurator, Wi-Fi, finishing setup.
-  It makes no decisions of its own.
+- `provisioning::StateMachine` decides. For the current state and one event it
+  returns the next state, a reply and an effect: start Wi-Fi or complete setup.
+  It does no I/O, so tests cover the whole table without D-Bus or sockets.
+- `provisioning::Controller` executes. It enters the next state, sends the
+  reply and only then runs the effect. It makes no decisions of its own.
 
-The current state is always the one last saved, so a restart resumes from it.
+Attempts live only in memory.
 
 ```text
               Configure(new ID)          Wi-Fi OK             Acknowledge
@@ -168,29 +167,35 @@ The current state is always the one last saved, so a restart resumes from it.
 |---|---|---|---|---|
 | Idle | Start the attempt | UnknownAttempt | Ignore | Ignore |
 | Failed | Start the attempt; same ID: AttemptAlreadyCompleted | Its failure | Ignore | Ignore |
-| Starting | AttemptActive | Progress | Ignore | Save Configured or Failed, send Result |
-| Configured | ConfigurationClosed | Success | Save Completed, stop setup | Ignore |
+| Starting | AttemptActive | Progress | Ignore | Enter Configured or Failed, send Result |
+| Configured | ConfigurationClosed | Success | Enter Completed, close setup | Ignore |
 | Completed | ConfigurationClosed | ConfigurationClosed | Ignore | Ignore |
 
 Invalid credentials get `InvalidCredentials` in Idle and Failed. A GetResult
 or Acknowledge with another attempt ID gets `UnknownAttempt` or is ignored.
-The full table is in `daemon/src/provisioning/state_machine.hpp`.
 
-- State file records: `idle`, `failed id code`, `starting id uuid`, `configured id` and
-  `completed id`. They never contain credentials.
-- The device remembers only the outcome of the latest attempt.
-- After a restart in `starting`, the daemon asks NetworkManager about the saved
-  profile UUID. A missing profile means `Interrupted`.
-- If a save fails before Wi-Fi was touched, the device replies
-  `StorageWriteFailed` and keeps its state. If it fails after Wi-Fi may have
-  changed, the daemon exits with a failure and systemd starts it again (D7).
-  On the next start, recovery combines the saved state with what
-  NetworkManager reports.
-- Replies go to the session of the latest request, so a Result reaches the
-  configurator even after it reconnects.
-- If the directory sync after a rename fails, the save reports a failure
-  although the new file is already in place. Every rule tolerates this: after a
-  restart, recovery brings the saved state and NetworkManager back in line.
+- The device remembers only the outcome of the latest attempt, and only while
+  `hopd` runs.
+- `hopd` accepts one BLE connection at a time. The final Result goes to the
+  session that last received Accepted or Progress for the attempt. A
+  configurator that lost the connection reconnects and asks with GetResult.
+- A restart of `hopd` or the Pi loses the attempt in progress. GetResult then
+  gets `UnknownAttempt`, and the technician sends Configure again. This is safe
+  because the candidate profile stays in NetworkManager's memory until it
+  works (D6): a reboot drops it, and a restarted `hopd` deletes it.
+- After the matching Acknowledge, `hopd` creates the empty file `configured`
+  in its systemd `StateDirectory`, syncs the directory and exits successfully.
+  On later starts the file means setup is closed, and `hopd` exits without
+  starting BLE. Deleting the file reopens setup and keeps the saved Wi-Fi
+  profile.
+
+Restart recovery was dropped on purpose. Saving every transition and
+reconciling the state file with NetworkManager at startup cost about a thousand
+lines of code and tests for a rare case whose answer is a retry.
+
+**Known limitation:** a reboot after success but before Acknowledge reopens
+setup with the profile already saved. A retry with the same SSID saves a second
+profile for that network.
 
 **Planned (A.4):** report the real progress stage, and close setup on its own
 when `Configured` is not acknowledged within a recovery window.
@@ -200,26 +205,27 @@ when `Configured` is not acknowledged within a recovery window.
 - Use the NetworkManager D-Bus API. Never put secrets in command lines,
   environment variables or logs.
 - Create an in-memory candidate profile bound to the Wi-Fi interface, with a
-  UUID that the daemon owns.
-- Report success only when the device reaches `ACTIVATED` with our profile.
-  The profile sets `ipv4.may-fail` to false, so activation implies an IPv4
-  address.
-- Write the profile to disk before saving `configured`. Delete the candidate on
+  fresh UUID and the user data `hop.owner=hopd`.
+- Report success only when the device reaches `ACTIVATED` and its
+  `ActiveConnection` is the activation this attempt started. The profile sets
+  `ipv4.may-fail` to false, so activation implies an IPv4 address.
+- Write the profile to disk before reporting success. Delete the candidate on
   failure and keep the previous working profile. Report a failure only after
   NetworkManager has confirmed the delete, so no candidate is left behind once
-  the failure is reported.
+  the failure is reported. If the delete fails, the outcome is unknown and
+  `hopd` exits with a failure (D7).
 - Map device state reasons to result codes. Use `AssociationFailed` when the
   cause is ambiguous. Bound every attempt with a 60 s timeout.
-- Recovery after a restart looks the saved profile UUID up in NetworkManager.
-  A missing profile means `Interrupted`. A profile that is still activating is
-  awaited within the same timeout.
+- At startup, delete unsaved profiles that carry the `hopd` mark. They remain
+  only when `hopd` stopped during an attempt, and a candidate stuck in
+  `NEED_AUTH` would keep the device off its previous network. Saved profiles
+  are never touched.
 
 A wrong password does not fail the device. Without a secret agent,
 NetworkManager moves to `NEED_AUTH` ("asking for new secrets") after about
 25 s and stays there. `NEED_AUTH` also appears for a few milliseconds at the
 start of every attempt, while NetworkManager loads the stored secret. So the
 adapter reports `AuthenticationFailed` when `NEED_AUTH` lasts longer than 2 s.
-The rule also holds when recovery finds the attempt already in that state.
 A missing network fails the device with `SSID_NOT_FOUND`, which maps to
 `NetworkNotFound`.
 
@@ -228,13 +234,16 @@ so it is reported as `AuthenticationFailed`. The 25 s delay before a wrong
 password is reported could shrink by watching wpa_supplicant's own D-Bus
 signals, at the cost of a second dependency.
 
-**Verified (Raspberry Pi 3B+, Trixie, NetworkManager 1.52, WPA3-SAE on
-2.4 GHz):** `scripts/pi-wifi-scenarios.sh` passed all seven scenarios in three
-runs in a row: success, a crash while connecting and after connecting, a
-profile lost to a reboot, a wrong password with and without a crash, and a
-missing network. A correct password connects in 2-6 s. A wrong password is
-reported in 25-38 s. No candidate profile was left behind. Tests against a
-fake NetworkManager over a private D-Bus connection cover the same paths.
+**Verified on an earlier adapter (Raspberry Pi 3B+, Trixie, NetworkManager
+1.52, WPA3-SAE on 2.4 GHz):** the scenario script passed seven scenarios,
+including restart recovery, in three runs in a row. A correct password
+connected in 2-6 s. A wrong password was reported in 25-38 s. No candidate
+profile was left behind. The adapter has since dropped restart recovery,
+simplified the success check and gained the startup cleanup.
+`scripts/pi-wifi-scenarios.sh` now covers success, a wrong password and a
+missing network, and needs a new run. `docs/pi-verification.md` lists the
+remaining checks. Tests against a fake NetworkManager over a private D-Bus
+connection cover the same paths.
 
 **Hardware note:** with the stock 1.4 GHz clock and the network on a 5 GHz DFS
 channel, the Pi reported undervoltage, timed out on authentication and once
@@ -252,20 +261,22 @@ parallel and each event is handled completely before the next.
   Raspberry Pi OS Bookworm). The test Pi runs Trixie with libsystemd 257.
 - `hopd` reports `READY=1` to systemd once the loop is set up.
 - The Wi-Fi adapter reports each outcome on the loop, never from inside
-  `start_async()` or `find_outcome_async()`. If a request cannot be sent at
-  all, the call returns `false` and no completion follows.
+  `start_async()`. If a request cannot be sent at all, the call returns
+  `false` and no callback follows.
 
 Errors that leave the daemon unable to work stop it with a failure status:
 
-- the outcome of a Wi-Fi connection cannot be saved;
+- the outcome of a Wi-Fi attempt is unknown, for example because the candidate
+  cannot be deleted;
 - a Wi-Fi request cannot be sent, for example because memory ran out;
+- the completion flag cannot be created;
+- the Wi-Fi profiles cannot be listed for the startup cleanup;
 - the system bus disconnects. Without it `hopd` reaches neither
   NetworkManager nor BlueZ.
 
-The state is always saved before Wi-Fi is touched, so the next start resumes
-from it: in `starting`, recovery asks NetworkManager how the attempt ended. The
-systemd unit restarts `hopd` with `Restart=on-failure`. Its start limit stops
-a daemon that keeps failing.
+A restart loses the attempt in progress (D5), and the next start deletes the
+candidate it left behind (D6). The systemd unit restarts `hopd` with
+`Restart=on-failure`. Its start limit stops a daemon that keeps failing.
 
 ## Protocol codes
 
@@ -279,7 +290,7 @@ generic failure.
 | 2 | AuthenticationFailed | 2 | AttemptActive |
 | 3 | NetworkNotFound | 3 | AttemptAlreadyCompleted |
 | 4 | NoAddress | 4 | ConfigurationClosed |
-| 5 | Timeout | 5 | StorageWriteFailed |
+| 5 | Timeout | 5 | Unused |
 | 6 | AssociationFailed | 6 | UnknownAttempt |
 
 Progress stages: 1 Connecting, 2 ObtainingAddress.
@@ -288,7 +299,7 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
 
 - A. Simplify the daemon:
   - A.1 Shared codes (done).
-  - A.2 State file format (done).
+  - A.2 State file format (done, later removed: attempts live in memory).
   - A.3 Provisioning machine and controller (done).
   - A.4 Progress stages and the recovery window: close setup on its own when
     `Configured` is not acknowledged in time.
@@ -300,12 +311,10 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
     that is connected.
   - B.3 NetworkManager adapter, and the controller wired into `main` (done):
     - `start_async()` creates and activates the profile.
-      `find_outcome_async()` looks it up and also returns `false` when its
-      request cannot be sent.
     - Delete the profile of a failed or interrupted attempt.
     - `main` runs the controller with a real `Service` that stops the loop
-      with the matching status. If `find_outcome_async()` cannot tell how the
-      interrupted connection ended, `hopd` exits with a failure.
+      with the matching status. If the outcome of an attempt is unknown,
+      `hopd` exits with a failure.
     - Log events and state transitions, never credentials.
   - B.4 Minimal CLI client (done): `hop-cli` on a portable core. The core
     talks to any `Transport`; Linux provides an L2CAP socket, and another
@@ -321,8 +330,7 @@ Progress stages: 1 Connecting, 2 ObtainingAddress.
   still open.
 - E. Raspberry Pi deployment, systemd unit, evidence, README, architecture
   writeup and the 200-device scenario. The unit uses `Type=notify`,
-  `Restart=on-failure` and a `StateDirectory` for the state file. At startup,
-  remove temporary state files left by a crash before the rename. Set the
+  `Restart=on-failure` and a `StateDirectory` for the completion flag. Set the
   Wi-Fi country, or Raspberry Pi OS keeps Wi-Fi and Bluetooth blocked by
   rfkill. Install from a script on a pinned Raspberry Pi OS image.
 - F. Optional: a Yocto image with `hopd`, the unit and the radio settings

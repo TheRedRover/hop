@@ -48,17 +48,18 @@ before accepting an attempt. The encoder validates the settings before sending.
 ## Planned completion and retry behaviour
 
 - If the Wi-Fi connection fails, the technician can correct the credentials and start a new attempt.
-- After a successful connection, `hopd` closes configuration writes and retains the result across
-  reboots. BLE stays available for authenticated result retrieval until acknowledgement.
+- After a successful connection, `hopd` closes configuration writes. BLE stays available for
+  authenticated result retrieval until acknowledgement. Attempts live only in memory, so a
+  restart of `hopd` or the device loses the attempt in progress and the technician retries.
 - If the laptop times out, it shows **Result unknown**. **Try again** reconnects and sends
   `GetResult` with the original attempt ID. This retrieves the outcome without connecting again.
 - The laptop saves the successful `Result` and sends `Acknowledge`. After a matching
-  acknowledgement, `hopd` saves `Completed`, stops BLE setup and exits successfully.
-- On later boots, `hopd` exits without starting BLE if it reads `Completed`.
-  The system handles factory reset. Changing networks after setup is outside the demo scope.
+  acknowledgement, `hopd` creates its completion flag, stops BLE setup and exits successfully.
+- On later boots, `hopd` exits without starting BLE if the flag exists. Deleting the flag
+  reopens setup. Changing networks after setup is outside the demo scope.
 
 See [the device state model](docs/design.md#d5-device-state-model) for the
-transitions and recovery rules.
+transitions and restart behaviour.
 
 ## CBOR map ordering
 
