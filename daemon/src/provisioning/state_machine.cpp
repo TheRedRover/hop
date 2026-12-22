@@ -1,5 +1,6 @@
 #include "provisioning/state_machine.hpp"
 #include "hop/detail/overloaded.hpp"
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -26,7 +27,32 @@ Decision reject(AttemptId id, ErrorCode code) {
     return {Error{id, code}, Effect::None};
 }
 
+/** Join a state name and an attempt ID, such as "Starting 42". */
+std::string with_id(std::string_view name, AttemptId id) {
+    std::string text(name);
+    text += ' ';
+    text += std::to_string(id);
+    return text;
+}
+
 } // namespace
+
+std::string to_string(const State& state) {
+    // By state: the name, then the attempt ID and the failure code if the state has them.
+    const Overloaded describe{
+        [](const IdleState&) { return std::string("Idle"); },
+        [](const FailedState& failed) {
+            std::string text = with_id("Failed", failed.id);
+            text += ' ';
+            text += hop::provisioning::to_string(failed.code);
+            return text;
+        },
+        [](const StartingState& starting) { return with_id("Starting", starting.id); },
+        [](const ConfiguredState& configured) { return with_id("Configured", configured.id); },
+    };
+
+    return std::visit(describe, state);
+}
 
 StateMachine::StateMachine(State initial) noexcept : m_state(std::move(initial)) {}
 

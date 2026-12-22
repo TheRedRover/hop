@@ -204,6 +204,18 @@ TEST(StateMachineConfigured, IgnoresWifiOutcome) {
     EXPECT_EQ(machine.state(), State{ConfiguredState{42}});
 }
 
+// Logs
+
+/** Name the state with its attempt ID and failure code. */
+TEST(StateMachineLog, DescribesStates) {
+    EXPECT_EQ(to_string(State{IdleState{}}), "Idle");
+    EXPECT_EQ(to_string(State{StartingState{42}}), "Starting 42");
+    EXPECT_EQ(to_string(State{ConfiguredState{42}}), "Configured 42");
+
+    const FailedState failed{42, ResultCode::Timeout};
+    EXPECT_EQ(to_string(State{failed}), "Failed 42 Timeout");
+}
+
 // A whole attempt
 
 /** A failed attempt, a retry and a success, as a configurator would drive them. */

@@ -4,6 +4,7 @@
 #include "hop/provisioning/codes.hpp"
 #include "hop/provisioning/messages.hpp"
 #include <optional>
+#include <string>
 #include <variant>
 
 namespace hop::daemon::provisioning {
@@ -40,6 +41,10 @@ struct ConfiguredState {
  * It holds attempt IDs and result codes, never Wi-Fi credentials.
  */
 using State = std::variant<IdleState, FailedState, StartingState, ConfiguredState>;
+
+/** Describe a state for logs, such as "Failed 42 Timeout". */
+[[nodiscard]]
+std::string to_string(const State& state);
 
 /** Work the caller starts after sending the reply. */
 enum class Effect {
