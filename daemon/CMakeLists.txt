@@ -2,6 +2,7 @@ add_library(hop_daemon STATIC
     src/provisioning/controller.cpp
     src/provisioning/state_machine.cpp
     src/systemd/bus_error.cpp
+    src/wifi/device_lookup.cpp
     src/wifi/failure_reason.cpp
     src/wifi/profile_settings.cpp
 )
