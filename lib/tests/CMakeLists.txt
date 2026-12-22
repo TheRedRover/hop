@@ -7,10 +7,11 @@ add_executable(hop_lib_tests
     provisioning/messages_test.cpp
     provisioning/reply_text_test.cpp
     security/pre_shared_key_test.cpp
+    security/tls_session_test.cpp
     security/wipe_test.cpp
     wifi/credentials_test.cpp
 )
-target_link_libraries(hop_lib_tests PRIVATE hop hop_log GTest::gtest_main)
+target_link_libraries(hop_lib_tests PRIVATE hop hop_log OpenSSL::SSL OpenSSL::Crypto GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
 
