@@ -6,6 +6,8 @@ add_library(hop STATIC
     src/security/pre_shared_key.cpp
     src/security/tls_session.cpp
     src/security/wipe.cpp
+    src/transport/ble/address.cpp
+    src/transport/ble/l2cap.cpp
     src/wifi/credentials.cpp
 )
 target_include_directories(hop PUBLIC include)
