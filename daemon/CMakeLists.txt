@@ -1,0 +1,5 @@
+add_library(hop_daemon STATIC
+    src/provisioning/state_machine.cpp
+)
+target_include_directories(hop_daemon PUBLIC src)
+target_link_libraries(hop_daemon PUBLIC hop)

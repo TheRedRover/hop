@@ -10,6 +10,7 @@ pkg_check_modules(Systemd REQUIRED IMPORTED_TARGET libsystemd)
 find_package(OpenSSL 3.0 REQUIRED)
 
 add_subdirectory(lib)
+add_subdirectory(daemon)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -17,4 +18,5 @@ if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
     add_subdirectory(lib/tests)
+    add_subdirectory(daemon/tests)
 endif()

@@ -1,0 +1,6 @@
+add_executable(hop_daemon_tests
+    provisioning/state_machine_test.cpp
+)
+target_link_libraries(hop_daemon_tests PRIVATE hop_daemon GTest::gtest_main)
+
+gtest_discover_tests(hop_daemon_tests PROPERTIES LABELS daemon)
