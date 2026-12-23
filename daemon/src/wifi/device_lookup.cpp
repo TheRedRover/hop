@@ -2,6 +2,7 @@
 #include "hop/log/log.hpp"
 #include "systemd/bus_error.hpp"
 #include "systemd/handle.hpp"
+#include "systemd/object_paths.hpp"
 #include <cerrno>
 #include <cstdint>
 #include <nm-dbus-interface.h>
@@ -14,34 +15,21 @@ namespace {
 using systemd::BusError;
 using systemd::BusMessage;
 using systemd::log_bus_error;
+using systemd::read_object_paths;
 
 /** Ask NetworkManager for the object paths of all network devices. */
 int list_devices(sd_bus* bus, std::vector<std::string>& paths) {
     BusError error;
     BusMessage reply;
-    int result = sd_bus_call_method(bus, NM_DBUS_SERVICE, NM_DBUS_PATH, NM_DBUS_INTERFACE,
-                                    "GetDevices", error.get(), reply.reset_and_get_address(), "");
+    const int result =
+        sd_bus_call_method(bus, NM_DBUS_SERVICE, NM_DBUS_PATH, NM_DBUS_INTERFACE, "GetDevices",
+                           error.get(), reply.reset_and_get_address(), "");
     if (result < 0) {
         log_bus_error("Cannot list network devices: ", error.get());
         return result;
     }
 
-    // The reply is an array of object paths, ao.
-    result = sd_bus_message_enter_container(reply.get(), 'a', "o");
-    if (result < 0) {
-        return result;
-    }
-
-    const char* path = nullptr;
-    while ((result = sd_bus_message_read(reply.get(), "o", &path)) > 0) {
-        paths.emplace_back(path);
-    }
-
-    if (result < 0) {
-        return result;
-    }
-
-    return sd_bus_message_exit_container(reply.get());
+    return read_object_paths(reply.get(), paths);
 }
 
 /** Read the NetworkManager device type, such as NM_DEVICE_TYPE_WIFI. */
