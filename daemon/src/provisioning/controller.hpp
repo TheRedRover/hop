@@ -3,6 +3,7 @@
 
 #include "hop/provisioning/codes.hpp"
 #include "hop/provisioning/messages.hpp"
+#include "provisioning/request_handler.hpp"
 #include "provisioning/service.hpp"
 #include "provisioning/session.hpp"
 #include "provisioning/state_machine.hpp"
@@ -20,7 +21,7 @@ namespace hop::daemon::provisioning {
  * Sessions are held weakly, so a closed connection simply misses its reply. The final Result
  * goes to the latest session told to wait for it, and any session can still ask GetResult.
  */
-class Controller {
+class Controller final : public RequestHandler {
   public:
     /** Take the Wi-Fi adapter and borrow the service that ends setup. */
     Controller(std::unique_ptr<wifi::WifiConnector> wifi, Service& service);
@@ -30,13 +31,15 @@ class Controller {
 
     /** Reply Accepted and then start Wi-Fi, or reject the request. */
     void handle_configure(const hop::provisioning::Configure& request,
-                          std::weak_ptr<Session> session);
+                          std::weak_ptr<Session> session) override;
 
     /** Reply with progress, a result or an error. Progress also sends this session the result. */
-    void handle_get_result(hop::provisioning::GetResult query, std::weak_ptr<Session> session);
+    void handle_get_result(hop::provisioning::GetResult query,
+                           std::weak_ptr<Session> session) override;
 
     /** End setup if the acknowledgement matches the successful attempt. */
-    void handle_acknowledge(hop::provisioning::Acknowledge ack, std::weak_ptr<Session> session);
+    void handle_acknowledge(hop::provisioning::Acknowledge ack,
+                            std::weak_ptr<Session> session) override;
 
   private:
     /** Return true while setup runs and the session still exists. */

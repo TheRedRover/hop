@@ -42,6 +42,13 @@ int time_handler(sd_event_source* /*source*/, std::uint64_t /*usec*/, void* user
     return 0;
 }
 
+/** Call void T::method(int fd) when a watched descriptor becomes readable or hangs up. */
+template <auto Method>
+int io_handler(sd_event_source* /*source*/, int fd, std::uint32_t /*events*/, void* userdata) {
+    (static_cast<detail::Object<Method>*>(userdata)->*Method)(fd);
+    return 0;
+}
+
 /** Call void T::method(sd_bus_message*) for a method reply or a signal. */
 template <auto Method>
 int bus_handler(sd_bus_message* message, void* userdata, sd_bus_error* /*error*/) {
