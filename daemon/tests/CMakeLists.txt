@@ -1,6 +1,7 @@
 add_executable(hop_daemon_tests
     ble/advertisement_test.cpp
     ble/connection_test.cpp
+    provisioning/completion_flag_test.cpp
     provisioning/controller_test.cpp
     provisioning/state_machine_test.cpp
     systemd/bus_error_test.cpp
