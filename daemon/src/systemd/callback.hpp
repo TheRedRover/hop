@@ -1,0 +1,54 @@
+#ifndef HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP
+#define HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP
+
+#include <cstdint>
+#include <systemd/sd-bus.h>
+#include <systemd/sd-event.h>
+
+/**
+ * Turn member functions into sd-event and sd-bus callbacks.
+ *
+ * libsystemd calls plain C functions with a void* userdata. Register the object as userdata and
+ * one of these templates as the callback, for example bus_handler<&NetworkManager::on_reply>.
+ * The template casts userdata back to the method's class and calls the method. A method with
+ * the wrong signature does not compile.
+ */
+namespace hop::daemon::systemd {
+namespace detail {
+
+/**
+ * The class that a pointer to a method belongs to. Only the specialization below is defined:
+ * matching void (NetworkManager::*)(sd_bus_message*) against R (T::*)(Args...) gives
+ * T = NetworkManager.
+ */
+template <typename Method>
+struct ClassOf;
+
+template <typename T, typename R, typename... Args>
+struct ClassOf<R (T::*)(Args...)> {
+    using Type = T;
+};
+
+/** The class of the method passed as a template argument. */
+template <auto Method>
+using Object = typename ClassOf<decltype(Method)>::Type;
+
+} // namespace detail
+
+/** Call void T::method() when a timer expires. */
+template <auto Method>
+int time_handler(sd_event_source* /*source*/, std::uint64_t /*usec*/, void* userdata) {
+    (static_cast<detail::Object<Method>*>(userdata)->*Method)();
+    return 0;
+}
+
+/** Call void T::method(sd_bus_message*) for a method reply or a signal. */
+template <auto Method>
+int bus_handler(sd_bus_message* message, void* userdata, sd_bus_error* /*error*/) {
+    (static_cast<detail::Object<Method>*>(userdata)->*Method)(message);
+    return 0;
+}
+
+} // namespace hop::daemon::systemd
+
+#endif // HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP

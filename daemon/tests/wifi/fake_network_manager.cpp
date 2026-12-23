@@ -1,5 +1,6 @@
 #include "fake_network_manager.hpp"
 #include <cerrno>
+#include <ctime>
 #include <nm-dbus-interface.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
@@ -13,6 +14,110 @@ namespace {
 /** Leave the loop that runs the stop source. */
 int on_stop(sd_event_source* source, int /*fd*/, std::uint32_t /*events*/, void* /*userdata*/) {
     return sd_event_exit(sd_event_source_get_event(source), 0);
+}
+
+/** Find connection.uuid inside one group's settings, a{sv}. */
+int read_uuid_setting(sd_bus_message* call, std::string& uuid) {
+    int result = sd_bus_message_enter_container(call, 'a', "{sv}");
+    if (result < 0) {
+        return result;
+    }
+
+    while ((result = sd_bus_message_enter_container(call, 'e', "sv")) > 0) {
+        const char* key = nullptr;
+        result          = sd_bus_message_read(call, "s", &key);
+        if (result >= 0 && std::string_view(key) == "uuid") {
+            const char* value = nullptr;
+            result            = sd_bus_message_read(call, "v", "s", &value);
+            if (result >= 0) {
+                uuid = value;
+            }
+        } else if (result >= 0) {
+            result = sd_bus_message_skip(call, "v");
+        }
+
+        if (result >= 0) {
+            result = sd_bus_message_exit_container(call);
+        }
+
+        if (result < 0) {
+            return result;
+        }
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_message_exit_container(call);
+}
+
+/** Find the profile UUID in the settings of an activation request, a{sa{sv}}. */
+int read_profile_uuid(sd_bus_message* call, std::string& uuid) {
+    int result = sd_bus_message_enter_container(call, 'a', "{sa{sv}}");
+    if (result < 0) {
+        return result;
+    }
+
+    while ((result = sd_bus_message_enter_container(call, 'e', "sa{sv}")) > 0) {
+        const char* group = nullptr;
+        result            = sd_bus_message_read(call, "s", &group);
+        if (result >= 0 && std::string_view(group) == "connection") {
+            result = read_uuid_setting(call, uuid);
+        } else if (result >= 0) {
+            result = sd_bus_message_skip(call, "a{sv}");
+        }
+
+        if (result >= 0) {
+            result = sd_bus_message_exit_container(call);
+        }
+
+        if (result < 0) {
+            return result;
+        }
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_message_exit_container(call);
+}
+
+/** Find the persist option of an activation request, a{sv}. */
+int read_persist(sd_bus_message* call, std::string& persist) {
+    int result = sd_bus_message_enter_container(call, 'a', "{sv}");
+    if (result < 0) {
+        return result;
+    }
+
+    while ((result = sd_bus_message_enter_container(call, 'e', "sv")) > 0) {
+        const char* key = nullptr;
+        result          = sd_bus_message_read(call, "s", &key);
+        if (result >= 0 && std::string_view(key) == "persist") {
+            const char* value = nullptr;
+            result            = sd_bus_message_read(call, "v", "s", &value);
+            if (result >= 0) {
+                persist = value;
+            }
+        } else if (result >= 0) {
+            result = sd_bus_message_skip(call, "v");
+        }
+
+        if (result >= 0) {
+            result = sd_bus_message_exit_container(call);
+        }
+
+        if (result < 0) {
+            return result;
+        }
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_message_exit_container(call);
 }
 
 } // namespace
@@ -91,6 +196,11 @@ void FakeNetworkManager::serve(int fd, std::promise<int>& ready) {
         result = sd_bus_set_server(bus.get(), 1, id);
     }
 
+    // Without a bus daemon nobody stamps the sender, but hopd matches signals by it.
+    if (result >= 0) {
+        result = sd_bus_set_sender(bus.get(), NM_DBUS_SERVICE);
+    }
+
     // A fallback at "/" receives calls to every object path.
     if (result >= 0) {
         result = sd_bus_add_fallback(bus.get(), nullptr, "/", on_call, this);
@@ -109,10 +219,15 @@ void FakeNetworkManager::serve(int fd, std::promise<int>& ready) {
                                  EPOLLIN, on_stop, nullptr);
     }
 
+    m_server = bus.get();
+    m_loop   = loop.get();
     ready.set_value(result);
     if (result >= 0) {
         sd_event_loop(loop.get());
     }
+
+    m_server = nullptr;
+    m_loop   = nullptr;
 }
 
 int FakeNetworkManager::on_call(sd_bus_message* call, void* userdata, sd_bus_error* /*error*/) {
@@ -120,7 +235,7 @@ int FakeNetworkManager::on_call(sd_bus_message* call, void* userdata, sd_bus_err
         return 0;
     }
 
-    const auto* fake              = static_cast<const FakeNetworkManager*>(userdata);
+    auto* fake                    = static_cast<FakeNetworkManager*>(userdata);
     const std::string_view member = sd_bus_message_get_member(call);
     const std::string_view path   = sd_bus_message_get_path(call);
 
@@ -132,7 +247,39 @@ int FakeNetworkManager::on_call(sd_bus_message* call, void* userdata, sd_bus_err
         return fake->read_property(call, path);
     }
 
+    if (member == "AddAndActivateConnection2" && path == NM_DBUS_PATH) {
+        return fake->activate(call);
+    }
+
+    if (member == "Update2" && path == PROFILE_PATH) {
+        std::uint32_t flags = 0;
+        const int result    = sd_bus_message_skip(call, "a{sa{sv}}");
+        if (result < 0 || sd_bus_message_read(call, "u", &flags) < 0) {
+            return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_INVALID_ARGS, "Bad Update2");
+        }
+
+        fake->profile_saved = (flags & NM_SETTINGS_UPDATE2_FLAG_TO_DISK) != 0;
+        return sd_bus_reply_method_return(call, "a{sv}", 0);
+    }
+
+    if (member == "Delete" && path == PROFILE_PATH) {
+        if (fake->refuse_delete) {
+            return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+        }
+
+        fake->profile_exists  = false;
+        fake->profile_deleted = true;
+        return sd_bus_reply_method_return(call, "");
+    }
+
     return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_METHOD, "Not faked");
+}
+
+int FakeNetworkManager::on_scheduled(sd_event_source* /*source*/, std::uint64_t /*usec*/,
+                                     void* userdata) {
+    const auto* scheduled = static_cast<const Scheduled*>(userdata);
+    scheduled->fake->emit_state(scheduled->device, scheduled->change);
+    return 0;
 }
 
 int FakeNetworkManager::list_devices(sd_bus_message* call) const {
@@ -160,7 +307,7 @@ int FakeNetworkManager::list_devices(sd_bus_message* call) const {
     return sd_bus_send(nullptr, reply.get(), nullptr);
 }
 
-int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view path) const {
+int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view path) {
     const char* interface = nullptr;
     const char* name      = nullptr;
     const int result      = sd_bus_message_read(call, "ss", &interface, &name);
@@ -168,8 +315,23 @@ int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view pat
         return result;
     }
 
+    const std::string_view property = name;
+    if (property == "ActiveConnection") {
+        ++active_connection_reads;
+        if (refuse_active_connection) {
+            return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+        }
+
+        // The signal goes out first, so hopd sees the disconnect before the stale answer.
+        if (disconnect_during_check) {
+            emit_state(std::string(path), {NM_DEVICE_STATE_DISCONNECTED});
+        }
+
+        return sd_bus_reply_method_return(call, "v", "o", active_connection.c_str());
+    }
+
     for (const FakeDevice& device : devices) {
-        if (device.path != path || std::string_view(name) != "DeviceType") {
+        if (device.path != path || property != "DeviceType") {
             continue;
         }
 
@@ -181,6 +343,59 @@ int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view pat
     }
 
     return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_PROPERTY, "Not faked");
+}
+
+int FakeNetworkManager::activate(sd_bus_message* call) {
+    std::string uuid;
+    if (read_profile_uuid(call, uuid) < 0 || uuid.empty()) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_INVALID_ARGS, "Missing UUID");
+    }
+
+    profile_uuids.push_back(uuid);
+
+    const char* device       = nullptr;
+    const char* access_point = nullptr;
+    if (sd_bus_message_read(call, "oo", &device, &access_point) < 0 ||
+        read_persist(call, persist) < 0) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_INVALID_ARGS, "Bad options");
+    }
+
+    activated_device = device;
+
+    if (refuse_activation) {
+        return sd_bus_reply_method_errorf(call, "org.freedesktop.NetworkManager.PermissionDenied",
+                                          "Not allowed");
+    }
+
+    profile_exists = true;
+    const int result =
+        sd_bus_reply_method_return(call, "ooa{sv}", PROFILE_PATH.data(), ACTIVATION_PATH.data(), 0);
+    if (result < 0) {
+        return result;
+    }
+
+    // The reply is queued first, so hopd learns its activation before any of these signals.
+    for (const StateChange& change : states_after_activation) {
+        if (change.after.count() == 0) {
+            emit_state(activated_device, change);
+            continue;
+        }
+
+        // A deque keeps every element in place, so the timer can point at it.
+        Scheduled& scheduled = m_scheduled.emplace_back(this, activated_device, change);
+        const auto delay =
+            std::chrono::duration_cast<std::chrono::microseconds>(change.after).count();
+        // An accuracy of 1 ms keeps the signal from arriving up to 250 ms late.
+        sd_event_add_time_relative(m_loop, nullptr, CLOCK_MONOTONIC, delay, 1000, on_scheduled,
+                                   &scheduled);
+    }
+
+    return result;
+}
+
+void FakeNetworkManager::emit_state(const std::string& device, const StateChange& change) {
+    sd_bus_emit_signal(m_server, device.c_str(), NM_DBUS_INTERFACE_DEVICE, "StateChanged", "uuu",
+                       change.state, 0U, change.reason);
 }
 
 } // namespace hop::daemon::wifi::fake
