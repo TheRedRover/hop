@@ -1,4 +1,5 @@
 add_library(hop_daemon STATIC
+    src/ble/advertisement.cpp
     src/ble/connection.cpp
     src/ble/listener.cpp
     src/ble/socket_watch.cpp

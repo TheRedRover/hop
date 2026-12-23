@@ -12,6 +12,7 @@ add_executable(hop_lib_tests
     transport/ble/address_test.cpp
     transport/ble/kernel_abi_test.cpp
     transport/ble/l2cap_test.cpp
+    transport/ble/local_name_test.cpp
     wifi/credentials_test.cpp
 )
 target_link_libraries(hop_lib_tests PRIVATE hop hop_log OpenSSL::SSL OpenSSL::Crypto GTest::gtest_main)

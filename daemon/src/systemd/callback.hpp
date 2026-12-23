@@ -56,6 +56,25 @@ int bus_handler(sd_bus_message* message, void* userdata, sd_bus_error* /*error*/
     return 0;
 }
 
+/**
+ * Call void T::method(sd_bus_message* call) when a peer calls a method of an exported object.
+ * The method replies itself, now or later. Returning 1 tells sd-bus that the call is handled;
+ * after 0 it would answer the caller with an unknown method error.
+ */
+template <auto Method>
+int method_handler(sd_bus_message* call, void* userdata, sd_bus_error* /*error*/) {
+    (static_cast<detail::Object<Method>*>(userdata)->*Method)(call);
+    return 1;
+}
+
+/** Call int T::method(sd_bus_message* reply) when a peer reads a property of an exported object. */
+template <auto Method>
+int property_getter(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+                    const char* /*property*/, sd_bus_message* reply, void* userdata,
+                    sd_bus_error* /*error*/) {
+    return (static_cast<detail::Object<Method>*>(userdata)->*Method)(reply);
+}
+
 } // namespace hop::daemon::systemd
 
 #endif // HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP
