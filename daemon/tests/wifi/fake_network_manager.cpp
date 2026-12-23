@@ -1,4 +1,6 @@
 #include "fake_network_manager.hpp"
+#include "wifi/profile_settings.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <ctime>
 #include <nm-dbus-interface.h>
@@ -243,6 +245,14 @@ int FakeNetworkManager::on_call(sd_bus_message* call, void* userdata, sd_bus_err
         return fake->list_devices(call);
     }
 
+    if (member == "ListConnections" && path == NM_DBUS_PATH_SETTINGS) {
+        return fake->list_profiles(call);
+    }
+
+    if (member == "GetSettings") {
+        return fake->read_settings(call, path);
+    }
+
     if (member == "Get") {
         return fake->read_property(call, path);
     }
@@ -262,7 +272,11 @@ int FakeNetworkManager::on_call(sd_bus_message* call, void* userdata, sd_bus_err
         return sd_bus_reply_method_return(call, "a{sv}", 0);
     }
 
-    if (member == "Delete" && path == PROFILE_PATH) {
+    if (member == "Delete" && path != PROFILE_PATH) {
+        return fake->delete_profile(call, path);
+    }
+
+    if (member == "Delete") {
         if (fake->refuse_delete) {
             return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
         }
@@ -307,6 +321,35 @@ int FakeNetworkManager::list_devices(sd_bus_message* call) const {
     return sd_bus_send(nullptr, reply.get(), nullptr);
 }
 
+int FakeNetworkManager::list_profiles(sd_bus_message* call) const {
+    if (refuse_list_profiles) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+    }
+
+    systemd::BusMessage reply;
+    int result = sd_bus_message_new_method_return(call, reply.reset_and_get_address());
+    if (result < 0) {
+        return result;
+    }
+
+    result = sd_bus_message_open_container(reply.get(), 'a', "o");
+    for (const FakeProfile& profile : profiles) {
+        if (result >= 0) {
+            result = sd_bus_message_append(reply.get(), "o", profile.path.c_str());
+        }
+    }
+
+    if (result >= 0) {
+        result = sd_bus_message_close_container(reply.get());
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_send(nullptr, reply.get(), nullptr);
+}
+
 int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view path) {
     const char* interface = nullptr;
     const char* name      = nullptr;
@@ -330,6 +373,19 @@ int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view pat
         return sd_bus_reply_method_return(call, "v", "o", active_connection.c_str());
     }
 
+    for (const FakeProfile& profile : profiles) {
+        if (profile.path != path || property != "Flags") {
+            continue;
+        }
+
+        if (!profile.readable) {
+            return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+        }
+
+        const std::uint32_t flags = profile.saved ? 0 : NM_SETTINGS_CONNECTION_FLAG_UNSAVED;
+        return sd_bus_reply_method_return(call, "v", "u", flags);
+    }
+
     for (const FakeDevice& device : devices) {
         if (device.path != path || property != "DeviceType") {
             continue;
@@ -343,6 +399,57 @@ int FakeNetworkManager::read_property(sd_bus_message* call, std::string_view pat
     }
 
     return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_PROPERTY, "Not faked");
+}
+
+int FakeNetworkManager::read_settings(sd_bus_message* call, std::string_view path) const {
+    const auto profile = std::ranges::find(profiles, path, &FakeProfile::path);
+    if (profile == profiles.end()) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_OBJECT, "No such profile");
+    }
+
+    systemd::BusMessage reply;
+    int result = sd_bus_message_new_method_return(call, reply.reset_and_get_address());
+    if (result < 0) {
+        return result;
+    }
+
+    // Another group comes first, and another user data entry precedes the mark, as in real
+    // settings, so hopd has to skip what it does not need.
+    result = sd_bus_message_open_container(reply.get(), 'a', "{sa{sv}}");
+    if (result >= 0) {
+        result =
+            sd_bus_message_append(reply.get(), "{sa{sv}}", "connection", 1, "id", "s", "Office");
+    }
+
+    if (result >= 0 && !profile->owner.empty()) {
+        result = sd_bus_message_append(reply.get(), "{sa{sv}}", "user", 1, "data", "a{ss}", 2,
+                                       "note", "kept", OWNER_KEY.data(), profile->owner.c_str());
+    }
+
+    if (result >= 0) {
+        result = sd_bus_message_close_container(reply.get());
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_send(nullptr, reply.get(), nullptr);
+}
+
+int FakeNetworkManager::delete_profile(sd_bus_message* call, std::string_view path) {
+    const auto profile = std::ranges::find(profiles, path, &FakeProfile::path);
+    if (profile == profiles.end()) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_UNKNOWN_OBJECT, "No such profile");
+    }
+
+    if (!profile->deletable) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+    }
+
+    deleted_profiles.push_back(profile->path);
+    profiles.erase(profile);
+    return sd_bus_reply_method_return(call, "");
 }
 
 int FakeNetworkManager::activate(sd_bus_message* call) {

@@ -6,6 +6,7 @@ add_library(hop_daemon STATIC
     src/wifi/device_lookup.cpp
     src/wifi/failure_reason.cpp
     src/wifi/network_manager.cpp
+    src/wifi/profile_cleanup.cpp
     src/wifi/profile_settings.cpp
 )
 target_include_directories(hop_daemon PUBLIC src)

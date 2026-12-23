@@ -2,6 +2,7 @@
 #include "hop/detail/validation.hpp"
 #include <array>
 #include <string>
+#include <string_view>
 
 namespace hop::daemon::wifi {
 namespace {
@@ -98,6 +99,67 @@ int append_wireless(sd_bus_message* message, const std::string& ssid) {
     return sd_bus_message_close_container(message);
 }
 
+/** Look for the owner mark in the user data, a{ss}. */
+int read_user_data(sd_bus_message* settings, bool& marked) {
+    int result = sd_bus_message_enter_container(settings, 'a', "{ss}");
+    if (result < 0) {
+        return result;
+    }
+
+    const char* key   = nullptr;
+    const char* value = nullptr;
+    while ((result = sd_bus_message_read(settings, "{ss}", &key, &value)) > 0) {
+        if (key == OWNER_KEY && value == OWNER_VALUE) {
+            marked = true;
+        }
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_message_exit_container(settings);
+}
+
+/** Look for the owner mark in the settings of the user group, a{sv}. */
+int read_user_group(sd_bus_message* settings, bool& marked) {
+    int result = sd_bus_message_enter_container(settings, 'a', "{sv}");
+    if (result < 0) {
+        return result;
+    }
+
+    while ((result = sd_bus_message_enter_container(settings, 'e', "sv")) > 0) {
+        const char* key = nullptr;
+        result          = sd_bus_message_read(settings, "s", &key);
+        if (result >= 0 && key == USER_DATA_KEY) {
+            result = sd_bus_message_enter_container(settings, 'v', "a{ss}");
+            if (result >= 0) {
+                result = read_user_data(settings, marked);
+            }
+
+            if (result >= 0) {
+                result = sd_bus_message_exit_container(settings);
+            }
+        } else if (result >= 0) {
+            result = sd_bus_message_skip(settings, "v");
+        }
+
+        if (result >= 0) {
+            result = sd_bus_message_exit_container(settings);
+        }
+
+        if (result < 0) {
+            return result;
+        }
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    return sd_bus_message_exit_container(settings);
+}
+
 } // namespace
 
 int append_profile_settings(sd_bus_message* message, const WifiCredentials& credentials,
@@ -137,8 +199,9 @@ int append_profile_settings(sd_bus_message* message, const WifiCredentials& cred
         return result;
     }
 
-    result = sd_bus_message_append(message, "{sa{sv}}", "user", 1, //
-                                   "data", "a{ss}", 1, OWNER_KEY.data(), OWNER_VALUE.data());
+    result = sd_bus_message_append(message, "{sa{sv}}", USER_GROUP.data(), 1, //
+                                   USER_DATA_KEY.data(), "a{ss}", 1,          //
+                                   OWNER_KEY.data(), OWNER_VALUE.data());
     if (result < 0) {
         return result;
     }
@@ -152,6 +215,41 @@ int append_profile_settings(sd_bus_message* message, const WifiCredentials& cred
     }
 
     return sd_bus_message_close_container(message);
+}
+
+int read_owner_mark(sd_bus_message* settings, bool& marked) {
+    marked = false;
+
+    int result = sd_bus_message_enter_container(settings, 'a', "{sa{sv}}");
+    if (result < 0) {
+        return result;
+    }
+
+    while ((result = sd_bus_message_enter_container(settings, 'e', "sa{sv}")) > 0) {
+        const char* group = nullptr;
+        result            = sd_bus_message_read(settings, "s", &group);
+        if (result >= 0 && group == USER_GROUP) {
+            result = read_user_group(settings, marked);
+        } else if (result >= 0) {
+            result = sd_bus_message_skip(settings, "a{sv}");
+        }
+
+        if (result >= 0) {
+            result = sd_bus_message_exit_container(settings);
+        }
+
+        if (result < 0) {
+            return result;
+        }
+    }
+
+    if (result < 0) {
+        return result;
+    }
+
+    // exit_container() returns 1 on success, but callers expect 0.
+    result = sd_bus_message_exit_container(settings);
+    return result < 0 ? result : 0;
 }
 
 } // namespace hop::daemon::wifi

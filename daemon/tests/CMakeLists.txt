@@ -7,6 +7,7 @@ add_executable(hop_daemon_tests
     wifi/failure_reason_test.cpp
     wifi/fake_network_manager.cpp
     wifi/network_manager_test.cpp
+    wifi/profile_cleanup_test.cpp
     wifi/profile_settings_test.cpp
 )
 target_link_libraries(hop_daemon_tests PRIVATE hop_daemon GTest::gtest_main)

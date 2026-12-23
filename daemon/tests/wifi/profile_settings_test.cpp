@@ -11,6 +11,7 @@ namespace {
 using hop::daemon::systemd::BusMessage;
 using hop::daemon::systemd::Handle;
 using hop::daemon::wifi::append_profile_settings;
+using hop::daemon::wifi::read_owner_mark;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
 
@@ -94,14 +95,27 @@ class TestBus {
     int m_peer = -1;
 };
 
-/** Build the settings, seal the message so it reads like a received one, and read them back. */
+/** Seal a built message, so it reads like a received one. */
+void seal(sd_bus_message* message) {
+    EXPECT_GE(sd_bus_message_seal(message, 1, 0), 0);
+    EXPECT_GE(sd_bus_message_rewind(message, 1), 0);
+}
+
+/** Seal settings that a test appended and look for the owner mark in them. */
+bool has_owner_mark(sd_bus_message* settings) {
+    seal(settings);
+    bool marked = false;
+    EXPECT_EQ(read_owner_mark(settings, marked), 0);
+    return marked;
+}
+
+/** Build the settings, seal the message, and read them back. */
 Settings build(const WifiCredentials& credentials) {
     TestBus bus;
     BusMessage message;
     bus.new_message(message);
     EXPECT_GE(append_profile_settings(message.get(), credentials, UUID), 0);
-    EXPECT_GE(sd_bus_message_seal(message.get(), 1, 0), 0);
-    EXPECT_GE(sd_bus_message_rewind(message.get(), 1), 0);
+    seal(message.get());
 
     Settings settings;
     sd_bus_message* reader = message.get();
@@ -179,6 +193,41 @@ TEST(ProfileSettings, MarksTheProfileAsCreatedByHopd) {
     const Settings settings = build(network("hop-dev"));
 
     EXPECT_EQ(settings.at("user").at("data"), "hop.owner=hopd");
+}
+
+/** The cleanup must recognise what append_profile_settings writes. */
+TEST(ProfileSettings, FindsItsOwnMark) {
+    TestBus bus;
+    BusMessage message;
+    bus.new_message(message);
+    ASSERT_GE(append_profile_settings(message.get(), network("hop-dev"), UUID), 0);
+
+    EXPECT_TRUE(has_owner_mark(message.get()));
+}
+
+/** A profile that another tool created must survive the cleanup. */
+TEST(ProfileSettings, IgnoresAnotherOwner) {
+    TestBus bus;
+    BusMessage message;
+    bus.new_message(message);
+    ASSERT_GE(sd_bus_message_append(message.get(), "a{sa{sv}}", 2,              //
+                                    "connection", 1, "id", "s", "Office",       //
+                                    "user", 1, "data", "a{ss}", 2, "note", "x", //
+                                    "hop.owner", "nmcli"),
+              0);
+
+    EXPECT_FALSE(has_owner_mark(message.get()));
+}
+
+TEST(ProfileSettings, IgnoresAProfileWithoutUserData) {
+    TestBus bus;
+    BusMessage message;
+    bus.new_message(message);
+    ASSERT_GE(sd_bus_message_append(message.get(), "a{sa{sv}}", 1, //
+                                    "connection", 1, "id", "s", "Office"),
+              0);
+
+    EXPECT_FALSE(has_owner_mark(message.get()));
 }
 
 } // namespace

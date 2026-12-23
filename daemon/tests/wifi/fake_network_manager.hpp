@@ -28,6 +28,15 @@ struct FakeDevice {
     bool type_readable = true; ///< False makes reading DeviceType fail with AccessDenied.
 };
 
+/** A profile that the fake NetworkManager already has, as ListConnections lists it. */
+struct FakeProfile {
+    std::string path;      ///< Object path.
+    bool saved = true;     ///< False sets the UNSAVED flag.
+    std::string owner;     ///< Value of the hopd owner key in user data, empty for no user data.
+    bool readable  = true; ///< False makes reading its flags fail with AccessDenied.
+    bool deletable = true; ///< False makes Delete fail with AccessDenied.
+};
+
 /** One StateChanged signal of the activated device. */
 struct StateChange {
     std::uint32_t state  = 0;          ///< The new device state.
@@ -45,14 +54,17 @@ class FakeNetworkManager {
   public:
     // Configuration.
     std::vector<FakeDevice> devices;                  ///< Listed by GetDevices, in order.
+    std::vector<FakeProfile> profiles;                ///< Listed by ListConnections, in order.
     std::vector<StateChange> states_after_activation; ///< Signals after each activation.
     std::string active_connection{ACTIVATION_PATH};   ///< What ActiveConnection reads.
+    bool refuse_list_profiles     = false;            ///< ListConnections fails.
     bool refuse_activation        = false;            ///< AddAndActivateConnection2 fails.
     bool refuse_active_connection = false;            ///< Reading ActiveConnection fails.
     bool refuse_delete            = false;            ///< Delete fails.
     bool disconnect_during_check  = false; ///< DISCONNECTED arrives before ActiveConnection.
 
     // Records.
+    std::vector<std::string> deleted_profiles; ///< Listed profiles that Delete removed.
     std::vector<std::string> profile_uuids;    ///< The UUID of every activation request.
     std::string activated_device;              ///< The device of the last activation.
     std::string persist;                       ///< The persist option of the last activation.
@@ -102,8 +114,17 @@ class FakeNetworkManager {
     /** Reply to GetDevices with the device paths. */
     int list_devices(sd_bus_message* call) const;
 
-    /** Reply to Properties.Get for DeviceType or ActiveConnection. */
+    /** Reply to ListConnections with the profile paths. */
+    int list_profiles(sd_bus_message* call) const;
+
+    /** Reply to Properties.Get for DeviceType, ActiveConnection or a profile's Flags. */
     int read_property(sd_bus_message* call, std::string_view path);
+
+    /** Reply to GetSettings with the connection id and the user data of a listed profile. */
+    int read_settings(sd_bus_message* call, std::string_view path) const;
+
+    /** Delete a listed profile, unless it refuses. */
+    int delete_profile(sd_bus_message* call, std::string_view path);
 
     /** Record the request, reply with the profile and activation, then emit the states. */
     int activate(sd_bus_message* call);
