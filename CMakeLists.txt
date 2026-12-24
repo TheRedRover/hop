@@ -11,6 +11,7 @@ find_package(OpenSSL 3.0 REQUIRED)
 
 add_subdirectory(lib)
 add_subdirectory(daemon)
+add_subdirectory(configurator)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -19,4 +20,5 @@ if(BUILD_TESTING)
     include(GoogleTest)
     add_subdirectory(lib/tests)
     add_subdirectory(daemon/tests)
+    add_subdirectory(configurator/tests)
 endif()
