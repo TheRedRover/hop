@@ -46,6 +46,12 @@ class FakeTransport final : public Transport {
         return hop::provisioning::MAX_REQUEST_SIZE;
     }
 
+    /** Allow any reply in one packet. */
+    [[nodiscard]]
+    std::size_t max_receive_size() const override {
+        return hop::provisioning::MAX_REPLY_SIZE;
+    }
+
     /** Hand out the next queued packet, or time out at once if none is left. */
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds) override {
         if (incoming.empty()) {

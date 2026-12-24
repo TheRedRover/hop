@@ -3,6 +3,7 @@
 
 #include "hop/transport/packet_sink.hpp"
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -14,6 +15,10 @@ namespace hop::configurator {
  */
 class Transport : public hop::transport::PacketSink {
   public:
+    /** The largest packet the device can send, so that a buffer of this size holds any packet. */
+    [[nodiscard]]
+    virtual std::size_t max_receive_size() const = 0;
+
     /**
      * Wait for one packet from the device.
      *
