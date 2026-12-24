@@ -11,7 +11,12 @@ find_package(OpenSSL 3.0 REQUIRED)
 
 add_subdirectory(lib)
 add_subdirectory(daemon)
-add_subdirectory(configurator)
+
+# The device needs only hopd, so the Linux configurator is built only on request.
+option(HOP_BUILD_LINUX_CONFIGURATOR "Build the Linux configurator" OFF)
+if(HOP_BUILD_LINUX_CONFIGURATOR)
+    add_subdirectory(configurator)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
@@ -20,5 +25,7 @@ if(BUILD_TESTING)
     include(GoogleTest)
     add_subdirectory(lib/tests)
     add_subdirectory(daemon/tests)
-    add_subdirectory(configurator/tests)
+    if(HOP_BUILD_LINUX_CONFIGURATOR)
+        add_subdirectory(configurator/tests)
+    endif()
 endif()
