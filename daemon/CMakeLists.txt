@@ -24,3 +24,9 @@ target_link_libraries(hop_daemon PUBLIC hop hop_log PkgConfig::Systemd)
 
 add_executable(hopd src/main.cpp)
 target_link_libraries(hopd PRIVATE hop_daemon)
+
+include(GNUInstallDirs)
+configure_file(hopd.service.in hopd.service @ONLY)
+install(TARGETS hopd)
+# systemd reads units under the default /usr/local prefix too.
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/hopd.service DESTINATION lib/systemd/system)

@@ -1,0 +1,25 @@
+[Unit]
+Description=Wi-Fi setup over Bluetooth LE
+# hopd reaches both over D-Bus and exits if either is missing.
+Wants=bluetooth.service NetworkManager.service
+After=bluetooth.service NetworkManager.service
+# A configured device skips setup. hopd checks the flag itself too, but an early exit before
+# READY=1 counts as a failed start for Type=notify.
+ConditionPathExists=!/var/lib/hop/configured
+# Stop restarting after five failures in ten minutes, so a broken device does not loop forever.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+# hopd reports ready once it listens for configurators and has asked BlueZ to advertise.
+Type=notify
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/hopd
+# A failure exit asks for another attempt. Success means setup is complete.
+Restart=on-failure
+RestartSec=10s
+# /etc/hop holds device-id and psk. /var/lib/hop holds the completion flag.
+ConfigurationDirectory=hop
+StateDirectory=hop
+
+[Install]
+WantedBy=multi-user.target
