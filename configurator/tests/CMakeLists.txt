@@ -1,0 +1,4 @@
+add_executable(hop_linux_configurator_tests l2cap_transport_test.cpp)
+target_link_libraries(hop_linux_configurator_tests PRIVATE hop_configurator_l2cap GTest::gtest_main)
+
+gtest_discover_tests(hop_linux_configurator_tests PROPERTIES LABELS configurator)
