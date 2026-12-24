@@ -23,3 +23,11 @@ add_test(NAME Protocol.MessageSchema
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/protocol/messages_test.py
             ${PROJECT_SOURCE_DIR}/lib/protocol/messages.cddl)
 set_tests_properties(Protocol.MessageSchema PROPERTIES LABELS "lib;protocol")
+
+add_executable(hop_configurator_tests
+    configurator/client_test.cpp
+    configurator/tls_transport_test.cpp
+)
+target_link_libraries(hop_configurator_tests PRIVATE hop_configurator GTest::gtest_main)
+
+gtest_discover_tests(hop_configurator_tests PROPERTIES LABELS "lib;configurator")

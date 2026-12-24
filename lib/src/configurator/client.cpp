@@ -1,4 +1,4 @@
-#include "client.hpp"
+#include "hop/configurator/client.hpp"
 #include "hop/provisioning/message_codec.hpp"
 #include "hop/security/wipe.hpp"
 #include <array>

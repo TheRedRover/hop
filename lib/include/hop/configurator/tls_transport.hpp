@@ -1,8 +1,8 @@
-#ifndef HOP_CONFIGURATOR_SRC_TLS_TRANSPORT_HPP
-#define HOP_CONFIGURATOR_SRC_TLS_TRANSPORT_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_CONFIGURATOR_TLS_TRANSPORT_HPP
+#define HOP_LIB_INCLUDE_HOP_CONFIGURATOR_TLS_TRANSPORT_HPP
 
+#include "hop/configurator/transport.hpp"
 #include "hop/security/tls_session.hpp"
-#include "transport.hpp"
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -80,4 +80,4 @@ class TlsTransport final : public Transport {
 
 } // namespace hop::configurator
 
-#endif // HOP_CONFIGURATOR_SRC_TLS_TRANSPORT_HPP
+#endif // HOP_LIB_INCLUDE_HOP_CONFIGURATOR_TLS_TRANSPORT_HPP

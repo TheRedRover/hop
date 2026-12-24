@@ -1,8 +1,8 @@
-#ifndef HOP_CONFIGURATOR_SRC_CLIENT_HPP
-#define HOP_CONFIGURATOR_SRC_CLIENT_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_CONFIGURATOR_CLIENT_HPP
+#define HOP_LIB_INCLUDE_HOP_CONFIGURATOR_CLIENT_HPP
 
+#include "hop/configurator/transport.hpp"
 #include "hop/provisioning/messages.hpp"
-#include "transport.hpp"
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -42,4 +42,4 @@ class Client {
 
 } // namespace hop::configurator
 
-#endif // HOP_CONFIGURATOR_SRC_CLIENT_HPP
+#endif // HOP_LIB_INCLUDE_HOP_CONFIGURATOR_CLIENT_HPP

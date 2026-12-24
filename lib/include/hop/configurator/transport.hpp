@@ -1,5 +1,5 @@
-#ifndef HOP_CONFIGURATOR_SRC_TRANSPORT_HPP
-#define HOP_CONFIGURATOR_SRC_TRANSPORT_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_CONFIGURATOR_TRANSPORT_HPP
+#define HOP_LIB_INCLUDE_HOP_CONFIGURATOR_TRANSPORT_HPP
 
 #include "hop/transport/packet_sink.hpp"
 #include <chrono>
@@ -35,4 +35,4 @@ class Transport : public hop::transport::PacketSink {
 
 } // namespace hop::configurator
 
-#endif // HOP_CONFIGURATOR_SRC_TRANSPORT_HPP
+#endif // HOP_LIB_INCLUDE_HOP_CONFIGURATOR_TRANSPORT_HPP

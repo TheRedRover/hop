@@ -1,5 +1,5 @@
-#include "tls_transport.hpp"
-#include "client.hpp"
+#include "hop/configurator/tls_transport.hpp"
+#include "hop/configurator/client.hpp"
 #include "hop/provisioning/message_codec.hpp"
 #include <algorithm>
 #include <array>

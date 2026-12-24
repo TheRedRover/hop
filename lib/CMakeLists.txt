@@ -17,3 +17,9 @@ target_link_libraries(hop PRIVATE hop_cbor OpenSSL::SSL OpenSSL::Crypto)
 add_library(hop_log STATIC src/log/log.cpp)
 target_include_directories(hop_log PUBLIC include)
 target_link_libraries(hop_log PRIVATE PkgConfig::Systemd)
+
+# The configurator's portable core talks to one device over any transport. hopd does not link it,
+# and another platform reuses it with its own transport.
+add_library(hop_configurator STATIC src/configurator/client.cpp src/configurator/tls_transport.cpp)
+target_include_directories(hop_configurator PUBLIC include)
+target_link_libraries(hop_configurator PUBLIC hop)
