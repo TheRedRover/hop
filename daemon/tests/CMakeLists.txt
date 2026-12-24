@@ -1,4 +1,5 @@
 add_executable(hop_daemon_tests
+    startup_test.cpp
     ble/advertisement_test.cpp
     ble/connection_test.cpp
     provisioning/completion_flag_test.cpp
@@ -14,5 +15,9 @@ add_executable(hop_daemon_tests
     wifi/profile_settings_test.cpp
 )
 target_link_libraries(hop_daemon_tests PRIVATE hop_daemon GTest::gtest_main)
+
+# The startup tests run the real hopd binary.
+target_compile_definitions(hop_daemon_tests PRIVATE HOPD_PATH="$<TARGET_FILE:hopd>")
+add_dependencies(hop_daemon_tests hopd)
 
 gtest_discover_tests(hop_daemon_tests PROPERTIES LABELS daemon)

@@ -6,7 +6,7 @@
 /.local/
 
 # Secrets and radio captures must never reach Git.
-setup-secret
+psk
 *.btsnoop
 *.pcap
 *.pcapng

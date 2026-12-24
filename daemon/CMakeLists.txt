@@ -21,3 +21,6 @@ target_include_directories(hop_daemon PUBLIC src)
 find_path(NM_DBUS_INTERFACE_DIR nm-dbus-interface.h PATH_SUFFIXES libnm REQUIRED)
 target_include_directories(hop_daemon SYSTEM PUBLIC ${NM_DBUS_INTERFACE_DIR})
 target_link_libraries(hop_daemon PUBLIC hop hop_log PkgConfig::Systemd)
+
+add_executable(hopd src/main.cpp)
+target_link_libraries(hopd PRIVATE hop_daemon)
