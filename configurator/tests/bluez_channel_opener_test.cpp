@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <stop_token>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -24,13 +26,13 @@ class BluezChannelOpenerTest : public ::testing::Test {
 
         std::future<void> found = m_found.get_future();
         int error               = 0;
-        scanner =
-            BluezScanner::start(bluez.bus(),
-                                {
-                                    .on_found = [this](const std::string&) { m_found.set_value(); },
-                                    .on_failure = [](int) {},
-                                },
-                                error);
+        scanner                 = BluezScanner::start(
+            bluez.bus(),
+            {
+                                .on_nearby  = [this](const std::vector<std::string>&) { m_found.set_value(); },
+                                .on_failure = [](int) {},
+            },
+            error);
         ASSERT_EQ(error, 0);
         ASSERT_EQ(found.wait_for(5s), std::future_status::ready);
     }

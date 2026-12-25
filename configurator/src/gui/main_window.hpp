@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 class QComboBox;
 class QLabel;
@@ -42,8 +44,8 @@ class MainWindow final : public QMainWindow {
     MainWindow& operator=(const MainWindow&) = delete;
 
   signals:
-    /** The scanner found a device. Emitted on the scanner's thread. */
-    void device_found(const QString& device_id);
+    /** The devices in range changed. Emitted on the scanner's thread. */
+    void devices_nearby(const std::vector<std::string>& device_ids);
 
     /** The scanner stopped after a failure. Emitted on the scanner's thread. */
     void scan_failed(int error);

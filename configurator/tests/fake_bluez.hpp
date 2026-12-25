@@ -64,6 +64,9 @@ class FakeBluez {
     /** Add a device at any time, as if it was just switched on. */
     void add_device(FakeBluezDevice device);
 
+    /** Remove the devices with this name, as BlueZ does once it stops hearing a device. */
+    void remove_device(const std::string& name);
+
     /** Return how many GetManagedObjects calls were answered so far. */
     [[nodiscard]]
     int lists() const;

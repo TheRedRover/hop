@@ -7,6 +7,7 @@
 #include <QBrush>
 #include <QPalette>
 #include <QStringList>
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <utility>
@@ -221,8 +222,8 @@ QStringList DeviceTableModel::action_texts() {
     return {START_TEXT, RETRY_TEXT};
 }
 
-void DeviceTableModel::add_found(const std::string& device_id) {
-    m_table.add_found(device_id);
+void DeviceTableModel::set_nearby(const std::vector<std::string>& device_ids) {
+    m_table.set_nearby(device_ids);
     refresh();
 }
 
@@ -246,10 +247,12 @@ void DeviceTableModel::remove_row(int row) {
         return;
     }
 
-    // A found device may come back at the end, so the rows after it shift.
-    beginResetModel();
-    m_rows = m_table.rows();
-    endResetModel();
+    beginRemoveRows({}, row, row);
+    m_rows.erase(m_rows.begin() + row);
+    endRemoveRows();
+
+    // A found device whose listed row went joins the end as a found device.
+    refresh();
 }
 
 std::optional<hop::security::TlsCredentials> DeviceTableModel::credentials(int row) const {
@@ -366,7 +369,7 @@ QVariant DeviceTableModel::data(const QModelIndex& index, int role) const {
     }
 
     if (role == NEARBY_ROLE && column == IdColumn) {
-        return row.nearby;
+        return status_tone(row) == Tone::Success ? QVariant() : QVariant(row.nearby);
     }
 
     if (role == TONE_ROLE && column == StatusColumn) {
@@ -477,27 +480,57 @@ bool DeviceTableModel::setData(const QModelIndex& index, const QVariant& value, 
 
 void DeviceTableModel::refresh() {
     std::vector<DeviceRow> rows = m_table.rows();
-    const auto old_count        = static_cast<int>(m_rows.size());
-    const auto new_count        = static_cast<int>(rows.size());
 
-    if (new_count < old_count) {
+    // The listed rows come first and only change in place. The found devices that nobody lists
+    // follow them, and only they come and go here. Each change is reported row by row, so the
+    // view keeps an editor open in any other row.
+    const auto listed = [](const std::vector<DeviceRow>& list) {
+        return std::ranges::count_if(list, [](const DeviceRow& row) { return !row.only_found; });
+    };
+
+    const auto listed_rows = listed(rows);
+    if (listed_rows != listed(m_rows)) {
         beginResetModel();
         m_rows = std::move(rows);
         endResetModel();
         return;
     }
 
-    // Found devices join at the end, so an editor open in another row stays where it is.
-    if (new_count > old_count) {
-        beginInsertRows({}, old_count, new_count - 1);
+    // From the bottom up, so the rows above keep their indexes.
+    for (auto row = static_cast<int>(m_rows.size()) - 1; row >= 0; --row) {
+        const DeviceRow& old = m_rows[static_cast<std::size_t>(row)];
+        const bool stays     = std::ranges::any_of(rows, [&](const DeviceRow& current) {
+            return current.only_found && current.device_id == old.device_id;
+        });
+
+        if (old.only_found && !stays) {
+            beginRemoveRows({}, row, row);
+            m_rows.erase(m_rows.begin() + row);
+            endRemoveRows();
+        }
+    }
+
+    // The found devices that stayed keep their order, and new ones join at the end.
+    const std::size_t kept = m_rows.size();
+    for (auto row = static_cast<std::size_t>(listed_rows); row < kept; ++row) {
+        if (row >= rows.size() || rows[row].device_id != m_rows[row].device_id) {
+            beginResetModel();
+            m_rows = std::move(rows);
+            endResetModel();
+            return;
+        }
+    }
+
+    if (rows.size() > kept) {
+        beginInsertRows({}, static_cast<int>(kept), static_cast<int>(rows.size()) - 1);
         m_rows = std::move(rows);
         endInsertRows();
     } else {
         m_rows = std::move(rows);
     }
 
-    if (old_count > 0) {
-        emit dataChanged(index(0, 0), index(old_count - 1, ColumnCount - 1));
+    if (kept > 0) {
+        emit dataChanged(index(0, 0), index(static_cast<int>(kept) - 1, ColumnCount - 1));
     }
 }
 

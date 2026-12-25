@@ -43,9 +43,14 @@ void DeviceTable::load_inventory(std::vector<InventoryEntry> entries) {
     m_inventory = std::move(entries);
 }
 
-void DeviceTable::add_found(const std::string& device_id) {
-    if (std::ranges::find(m_found, device_id) == m_found.end()) {
-        m_found.push_back(device_id);
+void DeviceTable::set_nearby(const std::vector<std::string>& device_ids) {
+    m_nearby = std::set<std::string>(device_ids.begin(), device_ids.end());
+
+    // A device heard again keeps its place, and a new one joins at the end.
+    for (const std::string& id : device_ids) {
+        if (std::ranges::find(m_found, id) == m_found.end()) {
+            m_found.push_back(id);
+        }
     }
 }
 
@@ -184,8 +189,8 @@ std::vector<DeviceTable::KeyedRow> DeviceTable::build() const {
         }
 
         KeyedRow keyed;
-        keyed.row.device_id = id;
-        keyed.only_found    = true;
+        keyed.row.device_id  = id;
+        keyed.row.only_found = true;
         if (const auto typed = m_typed.find(id); typed != m_typed.end()) {
             keyed.psk     = typed->second;
             keyed.row.key = KeySource::Typed;
@@ -206,7 +211,7 @@ std::vector<DeviceTable::KeyedRow> DeviceTable::build() const {
         row.issues     = issues[i];
 
         if (row.device_id.has_value()) {
-            row.nearby = std::ranges::find(m_found, *row.device_id) != m_found.end();
+            row.nearby = m_nearby.contains(*row.device_id);
 
             if (const auto progress = m_progress.find(*row.device_id);
                 progress != m_progress.end()) {
@@ -220,7 +225,7 @@ std::vector<DeviceTable::KeyedRow> DeviceTable::build() const {
         // A found device without a key or an outcome has nothing that removing would clear.
         const bool running =
             row.state == AttemptState::Queued || row.state == AttemptState::Running;
-        const bool empty = rows[i].only_found && row.key == KeySource::None && !row.outcome;
+        const bool empty = row.only_found && row.key == KeySource::None && !row.outcome;
         row.removable    = !running && !empty;
     }
 

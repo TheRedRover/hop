@@ -40,7 +40,7 @@ class StartableDeviceTest : public ::testing::Test {
   protected:
     void SetUp() override {
         table.load_inventory({make_entry("3F9A12C4", KEY_A)});
-        table.add_found("3F9A12C4");
+        table.set_nearby({"3F9A12C4"});
     }
 
     /** Return the only row. */
@@ -55,9 +55,9 @@ class StartableDeviceTest : public ::testing::Test {
 
 TEST(DeviceTable, ShowsTheInventoryThenAddedRowsThenUnlistedFoundDevices) {
     DeviceTable table;
-    table.add_found("00000002");
+    table.set_nearby({"00000002"});
     table.load_inventory({make_entry("3F9A12C4", KEY_A), make_entry("bad", KEY_B)});
-    table.add_found("3F9A12C4");
+    table.set_nearby({"00000002", "3F9A12C4"});
     EXPECT_EQ(table.add_row(), 2U);
 
     const std::vector<DeviceRow> rows = table.rows();
@@ -67,6 +67,9 @@ TEST(DeviceTable, ShowsTheInventoryThenAddedRowsThenUnlistedFoundDevices) {
     EXPECT_TRUE(rows[1].issues.invalid_id);
     EXPECT_FALSE(rows[1].added_by_hand);
     EXPECT_TRUE(rows[2].added_by_hand);
+    EXPECT_FALSE(rows[0].only_found);
+    EXPECT_FALSE(rows[2].only_found);
+    EXPECT_TRUE(rows[3].only_found);
 }
 
 TEST(DeviceTable, WaitsForAListedDeviceToBeFound) {
@@ -91,7 +94,7 @@ TEST_F(StartableDeviceTest, OffersToStartAFoundDeviceWithAKey) {
 
 TEST(DeviceTable, NeedsAKeyForAnUnlistedDevice) {
     DeviceTable table;
-    table.add_found("3F9A12C4");
+    table.set_nearby({"3F9A12C4"});
 
     const DeviceRow row = table.rows().at(0);
     EXPECT_EQ(row.key, KeySource::None);
@@ -101,7 +104,7 @@ TEST(DeviceTable, NeedsAKeyForAnUnlistedDevice) {
 
 TEST(DeviceTable, StartsAnUnlistedDeviceWithATypedKey) {
     DeviceTable table;
-    table.add_found("3F9A12C4");
+    table.set_nearby({"3F9A12C4"});
 
     EXPECT_TRUE(table.type_key(0, KEY_A));
     const DeviceRow row = table.rows().at(0);
@@ -119,7 +122,7 @@ TEST_F(StartableDeviceTest, PrefersATypedKeyToTheFile) {
 TEST(DeviceTable, RejectsAnInvalidOrMisplacedTypedKey) {
     DeviceTable table;
     table.load_inventory({make_entry("bad", KEY_B)});
-    table.add_found("3F9A12C4");
+    table.set_nearby({"3F9A12C4"});
 
     EXPECT_FALSE(table.type_key(1, "abc"));
     EXPECT_FALSE(table.type_key(0, KEY_A));
@@ -141,7 +144,7 @@ TEST(DeviceTable, FillsInARowAddedByHand) {
     EXPECT_EQ(added.action, RowAction::None);
 
     // The scanner finds it later, and the added row takes it instead of a row of its own.
-    table.add_found("3F9A12C4");
+    table.set_nearby({"3F9A12C4"});
     ASSERT_EQ(table.rows().size(), 1U);
     EXPECT_EQ(table.rows().at(0).action, RowAction::Start);
 }
@@ -177,7 +180,7 @@ TEST(DeviceTable, ShowsADuplicateOfAnAddedRow) {
 TEST(DeviceTable, MovesAFoundDeviceToTheEndWithoutAKeyWhenItsRowGoes) {
     DeviceTable table;
     table.load_inventory({make_entry("3F9A12C4", KEY_A), make_entry("00000001", KEY_B)});
-    table.add_found("3F9A12C4");
+    table.set_nearby({"3F9A12C4"});
     EXPECT_TRUE(table.type_key(0, KEY_B));
 
     EXPECT_TRUE(table.remove_row(0));
@@ -190,7 +193,7 @@ TEST(DeviceTable, MovesAFoundDeviceToTheEndWithoutAKeyWhenItsRowGoes) {
 
 TEST(DeviceTable, RemovesARowAddedByHand) {
     DeviceTable table;
-    table.add_found("00000002");
+    table.set_nearby({"00000002"});
     const std::size_t row = table.add_row();
 
     EXPECT_TRUE(table.remove_row(row));
@@ -199,7 +202,7 @@ TEST(DeviceTable, RemovesARowAddedByHand) {
 
 TEST(DeviceTable, ClearsTheKeyAndOutcomeOfAFoundDevice) {
     DeviceTable table;
-    table.add_found("00000002");
+    table.set_nearby({"00000002"});
     EXPECT_FALSE(table.rows().at(0).removable);
     EXPECT_FALSE(table.remove_row(0));
 
@@ -228,6 +231,55 @@ TEST_F(StartableDeviceTest, KeepsARowWhileItsAttemptRuns) {
     EXPECT_TRUE(table.remove_row(0));
 }
 
+TEST(DeviceTable, KeepsTheOrderInWhichDevicesWereFirstHeard) {
+    DeviceTable table;
+    table.set_nearby({"00000002"});
+    table.set_nearby({"00000001", "00000002"});
+
+    EXPECT_EQ(ids_of(table.rows()), (std::vector<std::string>{"00000002", "00000001"}));
+}
+
+TEST_F(StartableDeviceTest, KeepsAListedDeviceThatGoesWithoutAStartButton) {
+    table.set_nearby({});
+
+    EXPECT_FALSE(row().nearby);
+    EXPECT_EQ(row().action, RowAction::None);
+    EXPECT_FALSE(table.credentials("3F9A12C4").has_value());
+
+    table.set_nearby({"3F9A12C4"});
+    EXPECT_EQ(row().action, RowAction::Start);
+}
+
+TEST(DeviceTable, KeepsAnUnlistedDeviceThatGoesWithoutAStartButton) {
+    DeviceTable table;
+    table.set_nearby({"00000002", "00000003"});
+    EXPECT_TRUE(table.type_key(1, KEY_B));
+    table.set_nearby({});
+
+    const std::vector<DeviceRow> rows = table.rows();
+    EXPECT_EQ(ids_of(rows), (std::vector<std::string>{"00000002", "00000003"}));
+    EXPECT_FALSE(rows[0].nearby);
+    EXPECT_FALSE(rows[1].nearby);
+    EXPECT_EQ(rows[1].key, KeySource::Typed);
+    EXPECT_EQ(rows[1].action, RowAction::None);
+
+    table.set_nearby({"00000003"});
+    EXPECT_EQ(table.rows().at(1).action, RowAction::Start);
+}
+
+TEST(DeviceTable, KeepsAGoneDeviceWithoutAKeyWhenItsRowIsRemoved) {
+    DeviceTable table;
+    table.set_nearby({"00000002"});
+    EXPECT_TRUE(table.type_key(0, KEY_A));
+    table.set_nearby({});
+
+    EXPECT_TRUE(table.remove_row(0));
+    const std::vector<DeviceRow> rows = table.rows();
+    EXPECT_EQ(ids_of(rows), std::vector<std::string>{"00000002"});
+    EXPECT_EQ(rows[0].key, KeySource::None);
+    EXPECT_FALSE(rows[0].removable);
+}
+
 TEST(DeviceTable, RefusesToRemoveAMissingRow) {
     DeviceTable table;
 
@@ -237,8 +289,7 @@ TEST(DeviceTable, RefusesToRemoveAMissingRow) {
 TEST(DeviceTable, FindsARepeatedKeyAcrossTheFileAndTypedKeys) {
     DeviceTable table;
     table.load_inventory({make_entry("3F9A12C4", KEY_A)});
-    table.add_found("3F9A12C4");
-    table.add_found("00000001");
+    table.set_nearby({"3F9A12C4", "00000001"});
 
     EXPECT_TRUE(table.type_key(1, KEY_A));
     const std::vector<DeviceRow> rows = table.rows();

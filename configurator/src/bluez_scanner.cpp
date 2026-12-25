@@ -3,6 +3,7 @@
 #include "hop/systemd/bus_error.hpp"
 #include "hop/systemd/managed_objects.hpp"
 #include "hop/transport/ble/local_name.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -219,12 +220,15 @@ std::optional<Address> BluezScanner::address_of(const std::string& device_id) co
     return found->second;
 }
 
-bool BluezScanner::remember(const std::string& device_id, const Address& address) {
+void BluezScanner::remember(const std::string& device_id, const Address& address) {
     const std::lock_guard lock(m_mutex);
-    return m_addresses.emplace(device_id, address).second;
+    m_addresses.insert_or_assign(device_id, address);
 }
 
 void BluezScanner::scan(const std::stop_token& stop) {
+    // The devices reported last, so the handler hears only of changes.
+    std::vector<std::string> reported;
+
     int error = 0;
     while (!stop.stop_requested()) {
         BluezObjects objects;
@@ -233,10 +237,19 @@ void BluezScanner::scan(const std::stop_token& stop) {
             break;
         }
 
+        std::vector<std::string> nearby;
         for (const ScannedDevice& device : objects.devices) {
-            if (remember(device.id, device.address)) {
-                m_handlers.on_found(device.id);
-            }
+            remember(device.id, device.address);
+            nearby.push_back(device.id);
+        }
+
+        // Sorted and without duplicates, so the same devices always compare equal.
+        std::ranges::sort(nearby);
+        const auto duplicates = std::ranges::unique(nearby);
+        nearby.erase(duplicates.begin(), duplicates.end());
+        if (nearby != reported) {
+            m_handlers.on_nearby(nearby);
+            reported = std::move(nearby);
         }
 
         pause(POLL_INTERVAL, stop);

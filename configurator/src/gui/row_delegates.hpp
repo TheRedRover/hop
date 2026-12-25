@@ -15,10 +15,13 @@ class KeyDelegate final : public QStyledItemDelegate {
 
     QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option,
                           const QModelIndex& index) const override;
+
+    /** Leave the editor as it is: it starts empty, and a refresh must not wipe what was typed. */
+    void setEditorData(QWidget* /*editor*/, const QModelIndex& /*index*/) const override {}
 };
 
 /**
- * Draws a device ID after a chip icon and a dot that is green once the scanner has found the
+ * Draws a device ID after a chip icon and a dot that is green while the scanner hears the
  * device. A row without an ID shows its hint as usual, and typing works as usual.
  */
 class DeviceIdDelegate final : public QStyledItemDelegate {
@@ -29,6 +32,9 @@ class DeviceIdDelegate final : public QStyledItemDelegate {
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override;
+
+    /** Leave the editor as it is: it starts empty, and a refresh must not wipe what was typed. */
+    void setEditorData(QWidget* /*editor*/, const QModelIndex& /*index*/) const override {}
 };
 
 /**

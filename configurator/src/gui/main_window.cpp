@@ -379,10 +379,8 @@ QWidget* MainWindow::create_footer() {
 void MainWindow::start_scanner() {
     // The handlers run on the scanner's thread. A queued connection runs the slots on this
     // window's thread, where the table lives.
-    connect(
-        this, &MainWindow::device_found, this,
-        [this](const QString& device_id) { m_model->add_found(device_id.toStdString()); },
-        Qt::QueuedConnection);
+    connect(this, &MainWindow::devices_nearby, m_model, &DeviceTableModel::set_nearby,
+            Qt::QueuedConnection);
     connect(
         this, &MainWindow::scan_failed, this,
         [this](int error) {
@@ -393,10 +391,8 @@ void MainWindow::start_scanner() {
         Qt::QueuedConnection);
 
     ScanHandlers handlers{
-        .on_found =
-            [this](const std::string& device_id) {
-                emit device_found(QString::fromStdString(device_id));
-            },
+        .on_nearby =
+            [this](const std::vector<std::string>& device_ids) { emit devices_nearby(device_ids); },
         .on_failure = [this](int error) { emit scan_failed(error); },
     };
 

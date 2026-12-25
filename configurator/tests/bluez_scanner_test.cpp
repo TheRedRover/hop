@@ -39,10 +39,10 @@ class BluezScannerTest : public ::testing::Test {
     int start_scanner() {
         int error = 0;
         ScanHandlers handlers{
-            .on_found =
-                [this](const std::string& device_id) {
+            .on_nearby =
+                [this](const Ids& device_ids) {
                     const std::lock_guard lock(m_mutex);
-                    m_found.push_back(device_id);
+                    m_reports.push_back(device_ids);
                     m_reported.notify_all();
                 },
             .on_failure =
@@ -57,11 +57,17 @@ class BluezScannerTest : public ::testing::Test {
         return error;
     }
 
-    /** Wait until `count` devices were reported, and return them all. */
-    Ids wait_for_found(std::size_t count) {
+    /** Wait until the latest report names these devices. Return false on timeout. */
+    bool wait_for_nearby(const Ids& expected) {
         std::unique_lock lock(m_mutex);
-        EXPECT_TRUE(m_reported.wait_for(lock, TIMEOUT, [&] { return m_found.size() >= count; }));
-        return m_found;
+        return m_reported.wait_for(
+            lock, TIMEOUT, [&] { return !m_reports.empty() && m_reports.back() == expected; });
+    }
+
+    /** Return every report so far. */
+    std::vector<Ids> reports() {
+        const std::lock_guard lock(m_mutex);
+        return m_reports;
     }
 
     /** Wait for the scanner to report a failure, and return its error. */
@@ -82,7 +88,7 @@ class BluezScannerTest : public ::testing::Test {
     // Declared before the scanner, because its thread uses them until it stops.
     std::mutex m_mutex;
     std::condition_variable m_reported;
-    Ids m_found;
+    std::vector<Ids> m_reports;
     std::optional<int> m_failure;
 
   protected:
@@ -93,17 +99,25 @@ TEST_F(BluezScannerTest, ReportsAHopDeviceInRange) {
     bluez.add_device({.name = "HOP-3F9A12C4"});
     ASSERT_EQ(start_scanner(), 0);
 
-    EXPECT_EQ(wait_for_found(1), Ids{"3F9A12C4"});
+    EXPECT_TRUE(wait_for_nearby({"3F9A12C4"}));
     EXPECT_TRUE(bluez.discovering);
 }
 
-TEST_F(BluezScannerTest, ReportsEachDeviceOnce) {
+TEST_F(BluezScannerTest, ReportsOnlyChanges) {
     bluez.add_device({.name = "HOP-3F9A12C4"});
     ASSERT_EQ(start_scanner(), 0);
-    ASSERT_EQ(wait_for_found(1).size(), 1U);
+    ASSERT_TRUE(wait_for_nearby({"3F9A12C4"}));
 
     wait_for_more_lists();
-    EXPECT_EQ(wait_for_found(1), Ids{"3F9A12C4"});
+    EXPECT_EQ(reports(), std::vector<Ids>{{"3F9A12C4"}});
+}
+
+TEST_F(BluezScannerTest, ReportsAllDevicesInRangeSorted) {
+    bluez.add_device({.name = "HOP-3F9A12C4", .address = "B8:27:EB:00:00:02"});
+    bluez.add_device({.name = "HOP-00000001", .address = "B8:27:EB:00:00:01"});
+    ASSERT_EQ(start_scanner(), 0);
+
+    EXPECT_TRUE(wait_for_nearby({"00000001", "3F9A12C4"}));
 }
 
 TEST_F(BluezScannerTest, IgnoresOtherDevices) {
@@ -112,36 +126,36 @@ TEST_F(BluezScannerTest, IgnoresOtherDevices) {
     bluez.add_device({.name = "HOP-3f9a12c4"});
     bluez.add_device({.name = "HOP-00000001"});
     ASSERT_EQ(start_scanner(), 0);
-    ASSERT_EQ(wait_for_found(1).size(), 1U);
+    ASSERT_TRUE(wait_for_nearby({"00000001"}));
 
     wait_for_more_lists();
-    EXPECT_EQ(wait_for_found(1), Ids{"00000001"});
+    EXPECT_EQ(reports(), std::vector<Ids>{{"00000001"}});
 }
 
 TEST_F(BluezScannerTest, IgnoresADeviceRememberedFromEarlier) {
     bluez.add_device({.name = "HOP-3F9A12C4", .in_range = false});
     bluez.add_device({.name = "HOP-00000001"});
     ASSERT_EQ(start_scanner(), 0);
-    ASSERT_EQ(wait_for_found(1).size(), 1U);
+    ASSERT_TRUE(wait_for_nearby({"00000001"}));
 
     wait_for_more_lists();
-    EXPECT_EQ(wait_for_found(1), Ids{"00000001"});
+    EXPECT_EQ(reports(), std::vector<Ids>{{"00000001"}});
 }
 
 TEST_F(BluezScannerTest, IgnoresADeviceBehindARandomAddress) {
     bluez.add_device({.name = "HOP-3F9A12C4", .address_type = "random"});
     bluez.add_device({.name = "HOP-00000001"});
     ASSERT_EQ(start_scanner(), 0);
-    ASSERT_EQ(wait_for_found(1).size(), 1U);
+    ASSERT_TRUE(wait_for_nearby({"00000001"}));
 
     wait_for_more_lists();
-    EXPECT_EQ(wait_for_found(1), Ids{"00000001"});
+    EXPECT_EQ(reports(), std::vector<Ids>{{"00000001"}});
 }
 
 TEST_F(BluezScannerTest, KnowsTheAddressOfAFoundDevice) {
     bluez.add_device({.name = "HOP-3F9A12C4", .address = "B8:27:EB:D6:41:8F"});
     ASSERT_EQ(start_scanner(), 0);
-    ASSERT_EQ(wait_for_found(1).size(), 1U);
+    ASSERT_TRUE(wait_for_nearby({"3F9A12C4"}));
 
     EXPECT_EQ(scanner->address_of("3F9A12C4"), parse_address("B8:27:EB:D6:41:8F"));
     EXPECT_FALSE(scanner->address_of("00000001").has_value());
@@ -152,7 +166,21 @@ TEST_F(BluezScannerTest, ReportsADeviceSwitchedOnLater) {
     wait_for_more_lists();
 
     bluez.add_device({.name = "HOP-3F9A12C4"});
-    EXPECT_EQ(wait_for_found(1), Ids{"3F9A12C4"});
+    EXPECT_TRUE(wait_for_nearby({"3F9A12C4"}));
+}
+
+TEST_F(BluezScannerTest, ReportsADeviceThatGoesAndKeepsItsAddress) {
+    bluez.add_device({.name = "HOP-3F9A12C4", .address = "B8:27:EB:D6:41:8F"});
+    bluez.add_device({.name = "HOP-00000001", .address = "B8:27:EB:00:00:01"});
+    ASSERT_EQ(start_scanner(), 0);
+    ASSERT_TRUE(wait_for_nearby({"00000001", "3F9A12C4"}));
+
+    bluez.remove_device("HOP-3F9A12C4");
+    EXPECT_TRUE(wait_for_nearby({"00000001"}));
+    EXPECT_EQ(scanner->address_of("3F9A12C4"), parse_address("B8:27:EB:D6:41:8F"));
+
+    bluez.remove_device("HOP-00000001");
+    EXPECT_TRUE(wait_for_nearby({}));
 }
 
 TEST_F(BluezScannerTest, DiscoversLeDevicesOnly) {

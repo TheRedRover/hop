@@ -45,7 +45,10 @@ class DeviceTableModel final : public QAbstractTableModel {
     /** Gives the frame of the spinner in busy cells, as an int that keeps growing. */
     static constexpr int FRAME_ROLE = Qt::UserRole + 2;
 
-    /** Tells the ID cell whether the scanner has found the device. */
+    /**
+     * Tells the ID cell whether the scanner hears the device now, or nothing once the device is
+     * configured, because it stops advertising then.
+     */
     static constexpr int NEARBY_ROLE = Qt::UserRole + 3;
 
     /** The counts that the overview shows. */
@@ -65,8 +68,8 @@ class DeviceTableModel final : public QAbstractTableModel {
     /** Start with an empty table. */
     explicit DeviceTableModel(QObject* parent = nullptr) : QAbstractTableModel(parent) {}
 
-    /** Show a device the scanner has found. */
-    void add_found(const std::string& device_id);
+    /** Show which devices the scanner hears now. */
+    void set_nearby(const std::vector<std::string>& device_ids);
 
     /** Replace the inventory. */
     void load_inventory(std::vector<InventoryEntry> entries);

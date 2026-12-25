@@ -99,7 +99,7 @@ void DeviceIdDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         return;
     }
 
-    const bool nearby = index.data(DeviceTableModel::NEARBY_ROLE).toBool();
+    const QVariant nearby = index.data(DeviceTableModel::NEARBY_ROLE);
 
     paint_background(painter, option);
     painter->save();
@@ -111,9 +111,13 @@ void DeviceIdDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
                         icon_pixmap(QStringLiteral("cpu"), theme::ICON, ICON_SIZE));
     left += ICON_SIZE + GAP;
 
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(QColor(nearby ? theme::FOUND : theme::NOT_FOUND));
-    painter->drawEllipse(square_at(left, centre, DOT_SIZE));
+    // A configured device has no dot, but its ID stays in line with the others.
+    if (nearby.isValid()) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(nearby.toBool() ? theme::FOUND : theme::NOT_FOUND));
+        painter->drawEllipse(square_at(left, centre, DOT_SIZE));
+    }
+
     left += DOT_SIZE + GAP;
 
     QStyleOptionViewItem text_option = option;

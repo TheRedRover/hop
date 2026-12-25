@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,7 @@ enum class RowAction {
 struct DeviceRow {
     std::optional<std::string> device_id; ///< Absent until a valid ID is known.
     bool added_by_hand = false;           ///< Added with add_row(), so its ID can be typed.
+    bool only_found    = false;           ///< Found, and listed by neither inventory nor user.
     bool nearby        = false;           ///< The scanner has found the device.
     KeySource key      = KeySource::None; ///< Where its key comes from.
     EntryIssues issues;                   ///< What keeps it from starting, from any source.
@@ -63,8 +65,11 @@ class DeviceTable {
     /** Replace the inventory. Added rows, typed keys, found devices and attempts stay. */
     void load_inventory(std::vector<InventoryEntry> entries);
 
-    /** Record that the scanner found a device. */
-    void add_found(const std::string& device_id);
+    /**
+     * Take the devices that the scanner hears now. A device that has gone stays in the table,
+     * without a Start button until the scanner hears it again.
+     */
+    void set_nearby(const std::vector<std::string>& device_ids);
 
     /** Add an empty row for the user to fill in, and return its index. */
     std::size_t add_row();
@@ -117,7 +122,6 @@ class DeviceTable {
     struct KeyedRow {
         DeviceRow row;                                  ///< What the user interface sees.
         std::optional<hop::security::PreSharedKey> psk; ///< The key an attempt would use.
-        bool only_found = false; ///< Neither the inventory nor the user added it.
     };
 
     /** The attempt of one device. */
@@ -140,7 +144,8 @@ class DeviceTable {
 
     std::vector<InventoryEntry> m_inventory;
     std::vector<InventoryEntry> m_added; // Rows added by hand, with their typed IDs and keys.
-    std::vector<std::string> m_found;    // In the order the scanner found them.
+    std::vector<std::string> m_found;    // In the order the scanner first heard them.
+    std::set<std::string> m_nearby;      // The devices the scanner hears now.
     std::map<std::string, hop::security::PreSharedKey> m_typed; // Keys of the other rows.
     std::map<std::string, Progress> m_progress;
 };

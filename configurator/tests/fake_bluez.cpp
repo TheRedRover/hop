@@ -147,6 +147,11 @@ void FakeBluez::add_device(FakeBluezDevice device) {
     m_devices.push_back(std::move(device));
 }
 
+void FakeBluez::remove_device(const std::string& name) {
+    const std::lock_guard lock(m_mutex);
+    std::erase_if(m_devices, [&](const FakeBluezDevice& device) { return device.name == name; });
+}
+
 int FakeBluez::lists() const {
     const std::lock_guard lock(m_mutex);
     return m_lists;
