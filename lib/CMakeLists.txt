@@ -22,6 +22,7 @@ target_link_libraries(hop_log PRIVATE PkgConfig::Systemd)
 # and another platform reuses it with its own transport.
 add_library(hop_configurator STATIC
     src/configurator/attempt.cpp
+    src/configurator/channel_opener.cpp
     src/configurator/client.cpp
     src/configurator/inventory.cpp
     src/configurator/queue.cpp

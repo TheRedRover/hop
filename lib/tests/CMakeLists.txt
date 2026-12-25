@@ -26,6 +26,7 @@ set_tests_properties(Protocol.MessageSchema PROPERTIES LABELS "lib;protocol")
 
 add_executable(hop_configurator_tests
     configurator/attempt_test.cpp
+    configurator/channel_opener_test.cpp
     configurator/client_test.cpp
     configurator/inventory_test.cpp
     configurator/queue_test.cpp
