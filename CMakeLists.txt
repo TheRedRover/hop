@@ -28,5 +28,7 @@ if(BUILD_TESTING)
     add_subdirectory(daemon/tests)
     if(HOP_BUILD_LINUX_CONFIGURATOR)
         add_subdirectory(configurator/tests)
+        # hopd and the configurator talk to each other, so this needs both.
+        add_subdirectory(tests/end_to_end)
     endif()
 endif()
