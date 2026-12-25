@@ -9,3 +9,14 @@ add_library(hop_linux_configurator STATIC
 )
 target_include_directories(hop_linux_configurator PUBLIC src)
 target_link_libraries(hop_linux_configurator PUBLIC hop_configurator hop_systemd PRIVATE Threads::Threads)
+
+# The window. Qt runs it, and every Qt type stays in this target.
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+add_executable(hop-configurator
+    src/gui/device_table_model.cpp
+    src/gui/main.cpp
+    src/gui/main_window.cpp
+    src/gui/row_delegates.cpp
+)
+set_target_properties(hop-configurator PROPERTIES AUTOMOC ON)
+target_link_libraries(hop-configurator PRIVATE hop_linux_configurator Qt6::Widgets)
