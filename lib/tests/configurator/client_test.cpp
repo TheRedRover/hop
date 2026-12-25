@@ -129,23 +129,21 @@ TEST_F(ClientTest, ReceivesRepliesInOrder) {
     transport->incoming.push_back(encode_packet(Result{42, std::nullopt}));
 
     int error = 1;
-    EXPECT_EQ(client->receive(42, 1s, error), Reply{Accepted{42}});
+    EXPECT_EQ(client->receive(1s, error), Reply{Accepted{42}});
     EXPECT_EQ(error, 0);
-    EXPECT_EQ(client->receive(42, 1s, error), Reply{(Result{42, std::nullopt})});
+    EXPECT_EQ(client->receive(1s, error), Reply{(Result{42, std::nullopt})});
     EXPECT_EQ(error, 0);
 }
 
-TEST_F(ClientTest, RejectsRepliesAboutAnotherAttemptOrNone) {
-    for (const Packet& packet :
-         {encode_packet(Accepted{41}), encode_packet(Progress{41, ProgressStage::Connecting}),
-          encode_packet(Result{41, std::nullopt}),
-          encode_packet(Error{41, ErrorCode::AttemptActive}), encode_packet(Idle{})}) {
-        transport->incoming.push_back(packet);
+TEST_F(ClientTest, PassesRepliesAboutAnyAttempt) {
+    transport->incoming.push_back(encode_packet(Progress{41, ProgressStage::Connecting}));
+    transport->incoming.push_back(encode_packet(Idle{}));
 
-        int error = 0;
-        EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
-        EXPECT_EQ(error, -EBADMSG);
-    }
+    int error = 1;
+    EXPECT_EQ(client->receive(1s, error), Reply{(Progress{41, ProgressStage::Connecting})});
+    EXPECT_EQ(error, 0);
+    EXPECT_EQ(client->receive(1s, error), Reply{Idle{}});
+    EXPECT_EQ(error, 0);
 }
 
 TEST_F(ClientTest, RejectsRequestsFromTheDevice) {
@@ -154,7 +152,7 @@ TEST_F(ClientTest, RejectsRequestsFromTheDevice) {
         transport->incoming.push_back(packet);
 
         int error = 0;
-        EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
+        EXPECT_EQ(client->receive(1s, error), std::nullopt);
         EXPECT_EQ(error, -EBADMSG);
     }
 }
@@ -163,13 +161,13 @@ TEST_F(ClientTest, RejectsAMalformedPacket) {
     transport->incoming.push_back(Packet{0xFF, 0x00});
 
     int error = 0;
-    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(1s, error), std::nullopt);
     EXPECT_EQ(error, -EBADMSG);
 }
 
 TEST_F(ClientTest, ReportsATimeout) {
     int error = 0;
-    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(1s, error), std::nullopt);
     EXPECT_EQ(error, -ETIMEDOUT);
 }
 
@@ -177,7 +175,7 @@ TEST_F(ClientTest, OffersRoomForTheLargestReplyOnly) {
     transport->incoming.push_back(Packet(hop::provisioning::MAX_REPLY_SIZE + 1, 0));
 
     int error = 0;
-    EXPECT_EQ(client->receive(42, 1s, error), std::nullopt);
+    EXPECT_EQ(client->receive(1s, error), std::nullopt);
     EXPECT_EQ(error, -EMSGSIZE);
 }
 

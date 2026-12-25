@@ -24,17 +24,16 @@ class Client {
     int send(const hop::provisioning::Request& request);
 
     /**
-     * Wait for one reply about the given attempt.
+     * Wait for one reply. It may be about any attempt, because GetStatus reports whichever
+     * attempt the device has.
      *
-     * @param expected The attempt ID that the reply must carry.
      * @param timeout The longest wait.
-     * @param error Zero on success, -EBADMSG for a packet that is not a reply or a reply about
-     *              another attempt, or the transport error.
+     * @param error Zero on success, -EBADMSG for a packet that is not a reply, or the transport
+     *              error.
      * @return The reply, or std::nullopt if error is set.
      */
     [[nodiscard]]
-    std::optional<hop::provisioning::Reply> receive(hop::provisioning::AttemptId expected,
-                                                    std::chrono::milliseconds timeout, int& error);
+    std::optional<hop::provisioning::Reply> receive(std::chrono::milliseconds timeout, int& error);
 
   private:
     std::unique_ptr<Transport> m_transport;

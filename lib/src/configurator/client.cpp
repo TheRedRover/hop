@@ -1,5 +1,4 @@
 #include "hop/configurator/client.hpp"
-#include "hop/detail/overloaded.hpp"
 #include "hop/provisioning/message_codec.hpp"
 #include "hop/security/wipe.hpp"
 #include <array>
@@ -11,7 +10,6 @@
 
 namespace hop::configurator {
 
-using hop::provisioning::AttemptId;
 using hop::provisioning::Reply;
 using hop::provisioning::Request;
 
@@ -33,8 +31,7 @@ int Client::send(const Request& request) {
     return error;
 }
 
-std::optional<Reply> Client::receive(AttemptId expected, std::chrono::milliseconds timeout,
-                                     int& error) {
+std::optional<Reply> Client::receive(std::chrono::milliseconds timeout, int& error) {
     std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> packet{};
 
     const int length = m_transport->receive_packet(packet, timeout);
@@ -46,15 +43,7 @@ std::optional<Reply> Client::receive(AttemptId expected, std::chrono::millisecon
     const auto size            = static_cast<std::size_t>(length);
     std::optional<Reply> reply = hop::provisioning::decode_reply(std::span(packet.data(), size));
 
-    // By reply type: whether it is about the expected attempt. A reply about another attempt
-    // means that the device and the laptop disagree about what is going on. Idle is about no
-    // attempt at all.
-    const hop::detail::Overloaded is_expected{
-        [](const hop::provisioning::Idle&) { return false; },
-        [expected](const auto& message) { return message.attempt_id == expected; },
-    };
-
-    if (!reply.has_value() || !std::visit(is_expected, *reply)) {
+    if (!reply.has_value()) {
         error = -EBADMSG;
         return std::nullopt;
     }

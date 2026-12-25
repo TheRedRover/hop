@@ -242,7 +242,7 @@ TEST(TlsTransport, CarriesRequestsAndRepliesOfTheClient) {
     ASSERT_EQ(client.send(hop::provisioning::GetStatus{}), 0);
 
     const hop::provisioning::Reply expected = hop::provisioning::Result{7, std::nullopt};
-    EXPECT_EQ(client.receive(7, 1s, error), expected) << error;
+    EXPECT_EQ(client.receive(1s, error), expected) << error;
 }
 
 } // namespace
