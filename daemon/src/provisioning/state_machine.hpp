@@ -105,9 +105,9 @@ class StateMachine {
     Decision on_wifi_finished(hop::provisioning::AttemptId id,
                               std::optional<hop::provisioning::ResultCode> failure);
 
-    /** Report the progress or result of the given attempt. */
+    /** Report the current attempt: its progress or result, or Idle if there is none. */
     [[nodiscard]]
-    hop::provisioning::Reply on_get_result(hop::provisioning::AttemptId id) const;
+    hop::provisioning::Reply on_get_status() const;
 
   private:
     /**

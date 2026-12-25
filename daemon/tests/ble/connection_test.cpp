@@ -22,7 +22,7 @@ using hop::daemon::provisioning::Session;
 using hop::provisioning::Accepted;
 using hop::provisioning::Acknowledge;
 using hop::provisioning::Configure;
-using hop::provisioning::GetResult;
+using hop::provisioning::GetStatus;
 using hop::provisioning::Reply;
 using hop::provisioning::Request;
 using hop::provisioning::Result;
@@ -67,8 +67,8 @@ class FakeHandler final : public RequestHandler {
     }
 
     /** Record the query. */
-    void handle_get_result(GetResult query, std::weak_ptr<Session> session) override {
-        requests.emplace_back(query);
+    void handle_get_status(std::weak_ptr<Session> session) override {
+        requests.emplace_back(GetStatus{});
         last_session = std::move(session);
     }
 
@@ -252,7 +252,7 @@ TEST_F(ConnectionTest, PassesConfigureAndSendsTheReply) {
 
 TEST_F(ConnectionTest, PassesItselfAsTheSession) {
     ASSERT_EQ(handshake(), 1);
-    send_message(GetResult{7});
+    send_message(GetStatus{});
     run_loop();
 
     EXPECT_EQ(handler.last_session.lock(), connection);
@@ -260,12 +260,12 @@ TEST_F(ConnectionTest, PassesItselfAsTheSession) {
 
 TEST_F(ConnectionTest, PassesEachRecordAsOneRequest) {
     ASSERT_EQ(handshake(), 1);
-    send_message(GetResult{7});
+    send_message(GetStatus{});
     send_message(Acknowledge{7});
     run_loop();
 
     ASSERT_EQ(handler.requests.size(), 2U);
-    EXPECT_EQ(handler.requests[0], Request(GetResult{7}));
+    EXPECT_EQ(handler.requests[0], Request(GetStatus{}));
     EXPECT_EQ(handler.requests[1], Request(Acknowledge{7}));
 }
 
@@ -297,7 +297,7 @@ TEST_F(ConnectionTest, RejectsAPlaintextRequest) {
     connect({.alert = milliseconds(50)});
 
     std::array<std::uint8_t, hop::provisioning::MAX_REQUEST_SIZE> buffer{};
-    const auto size = hop::provisioning::encode(GetResult{7}, buffer);
+    const auto size = hop::provisioning::encode(GetStatus{}, buffer);
     ASSERT_TRUE(size.has_value());
     send_raw_packet({buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(*size)});
     wait(milliseconds(150));
@@ -397,7 +397,7 @@ TEST_F(ConnectionTest, RestartsTheIdleDeadlineOnEveryRequest) {
 
     ASSERT_EQ(handshake(), 1);
     wait(milliseconds(250));
-    send_message(GetResult{7});
+    send_message(GetStatus{});
     wait(milliseconds(250));
 
     EXPECT_TRUE(connection->is_open());

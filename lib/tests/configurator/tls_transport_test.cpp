@@ -225,14 +225,11 @@ TEST(TlsTransport, TimesOutWhenTheDeviceIsSilent) {
 }
 
 TEST(TlsTransport, CarriesRequestsAndRepliesOfTheClient) {
-    using hop::provisioning::ErrorCode;
-
     auto fake     = std::make_unique<FakeDevice>();
     fake->respond = [](const Packet&) {
         std::array<std::uint8_t, hop::provisioning::MAX_REPLY_SIZE> buffer{};
         const std::optional<std::size_t> size = hop::provisioning::encode(
-            hop::provisioning::Reply{hop::provisioning::Error{7, ErrorCode::UnknownAttempt}},
-            buffer);
+            hop::provisioning::Reply{hop::provisioning::Result{7, std::nullopt}}, buffer);
         return Packet(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(size.value()));
     };
 
@@ -242,10 +239,9 @@ TEST(TlsTransport, CarriesRequestsAndRepliesOfTheClient) {
     ASSERT_NE(transport, nullptr) << error;
 
     Client client(std::move(transport));
-    ASSERT_EQ(client.send(hop::provisioning::GetResult{7}), 0);
+    ASSERT_EQ(client.send(hop::provisioning::GetStatus{}), 0);
 
-    const hop::provisioning::Reply expected =
-        hop::provisioning::Error{7, ErrorCode::UnknownAttempt};
+    const hop::provisioning::Reply expected = hop::provisioning::Result{7, std::nullopt};
     EXPECT_EQ(client.receive(7, 1s, error), expected) << error;
 }
 

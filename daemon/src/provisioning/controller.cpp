@@ -36,15 +36,14 @@ void Controller::handle_configure(const Configure& request, std::weak_ptr<Sessio
     execute(decision, session, &request);
 }
 
-void Controller::handle_get_result(hop::provisioning::GetResult query,
-                                   std::weak_ptr<Session> session) {
-    log::message(LOG_DEBUG, "Event: GetResult ", std::to_string(query.attempt_id));
+void Controller::handle_get_status(std::weak_ptr<Session> session) {
+    log::message(LOG_DEBUG, "Event: GetStatus");
 
     if (!accept_request_from(session)) {
         return;
     }
 
-    send_reply(m_machine.on_get_result(query.attempt_id), session);
+    send_reply(m_machine.on_get_status(), session);
 }
 
 void Controller::handle_acknowledge(hop::provisioning::Acknowledge ack,

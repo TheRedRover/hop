@@ -15,7 +15,7 @@ constexpr auto CONFIGURE      = ZcborMessage::message_configure_m_c;
 constexpr auto ACCEPTED       = ZcborMessage::message_accepted_m_c;
 constexpr auto PROGRESS       = ZcborMessage::message_progress_m_c;
 constexpr auto RESULT         = ZcborMessage::message_result_m_c;
-constexpr auto GET_RESULT     = ZcborMessage::message_get_result_m_c;
+constexpr auto GET_STATUS     = ZcborMessage::message_get_status_m_c;
 constexpr auto ACKNOWLEDGE    = ZcborMessage::message_acknowledge_m_c;
 constexpr auto ERROR          = ZcborMessage::message_error_m_c;
 constexpr auto IDLE           = ZcborMessage::message_idle_m_c;
@@ -116,11 +116,10 @@ std::optional<std::size_t> encode_message(const Configure& request,
     return write_message(message, output);
 }
 
-/** Encode a GetResult message. */
-std::optional<std::size_t> encode_message(GetResult query, std::span<std::uint8_t> output) {
+/** Encode a GetStatus message. It carries no attempt ID. */
+std::optional<std::size_t> encode_message(GetStatus, std::span<std::uint8_t> output) {
     ZcborMessage message{};
-    message.message_choice = choice::GET_RESULT;
-    message.get_result_m   = get_result{query.attempt_id};
+    message.message_choice = choice::GET_STATUS;
     return write_message(message, output);
 }
 
@@ -194,8 +193,8 @@ std::optional<Request> decode_request(std::span<const std::uint8_t> input) {
         case choice::CONFIGURE:
             return copy_configure(message.configure_m);
 
-        case choice::GET_RESULT:
-            return GetResult{message.get_result_m.attempt_id_m};
+        case choice::GET_STATUS:
+            return GetStatus{};
 
         case choice::ACKNOWLEDGE:
             return Acknowledge{message.acknowledge_m.attempt_id_m};

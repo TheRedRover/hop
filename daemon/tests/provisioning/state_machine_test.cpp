@@ -9,6 +9,7 @@ using namespace hop::daemon::provisioning;
 using hop::provisioning::Accepted;
 using hop::provisioning::AttemptId;
 using hop::provisioning::Error;
+using hop::provisioning::Idle;
 using hop::provisioning::Progress;
 using hop::provisioning::Reply;
 using hop::provisioning::Result;
@@ -56,10 +57,10 @@ TEST(StateMachineIdle, RejectsInvalidCredentials) {
     EXPECT_EQ(machine.state(), State{IdleState{}});
 }
 
-/** Without an attempt there is nothing to report. */
-TEST(StateMachineIdle, KnowsNoAttempt) {
+/** Without an attempt there is nothing to report but Idle. */
+TEST(StateMachineIdle, ReportsIdle) {
     const StateMachine machine(IdleState{});
-    EXPECT_EQ(machine.on_get_result(42), Reply(Error{42, ErrorCode::UnknownAttempt}));
+    EXPECT_EQ(machine.on_get_status(), Reply(Idle{}));
 }
 
 /** Nothing to acknowledge and no Wi-Fi running. */
@@ -105,8 +106,7 @@ TEST(StateMachineFailed, ReportsInvalidCredentialsFirst) {
 /** Only the latest failure is remembered. */
 TEST(StateMachineFailed, ReportsTheLatestFailure) {
     const StateMachine machine(FailedState{41, ResultCode::AuthenticationFailed});
-    EXPECT_EQ(machine.on_get_result(41), Reply(Result{41, ResultCode::AuthenticationFailed}));
-    EXPECT_EQ(machine.on_get_result(40), Reply(Error{40, ErrorCode::UnknownAttempt}));
+    EXPECT_EQ(machine.on_get_status(), Reply(Result{41, ResultCode::AuthenticationFailed}));
 }
 
 /** A failure cannot be acknowledged as a success. */
@@ -130,8 +130,7 @@ TEST(StateMachineStarting, RejectsEveryConfigure) {
 /** The running attempt reports progress. */
 TEST(StateMachineStarting, ReportsProgress) {
     const StateMachine machine(StartingState{42});
-    EXPECT_EQ(machine.on_get_result(42), Reply(Progress{42, ProgressStage::Connecting}));
-    EXPECT_EQ(machine.on_get_result(41), Reply(Error{41, ErrorCode::UnknownAttempt}));
+    EXPECT_EQ(machine.on_get_status(), Reply(Progress{42, ProgressStage::Connecting}));
 }
 
 /** Success enters Configured and waits for the acknowledgement. */
@@ -183,8 +182,7 @@ TEST(StateMachineConfigured, ClosesConfiguration) {
 /** The configurator can fetch the success again, for example after a reconnect. */
 TEST(StateMachineConfigured, ReportsSuccessUntilAcknowledged) {
     const StateMachine machine(ConfiguredState{42});
-    EXPECT_EQ(machine.on_get_result(42), Reply(Result{42, std::nullopt}));
-    EXPECT_EQ(machine.on_get_result(41), Reply(Error{41, ErrorCode::UnknownAttempt}));
+    EXPECT_EQ(machine.on_get_status(), Reply(Result{42, std::nullopt}));
 }
 
 /** Only the acknowledgement of the successful attempt closes setup. */

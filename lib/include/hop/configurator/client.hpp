@@ -16,7 +16,7 @@ class Client {
     explicit Client(std::unique_ptr<Transport> transport);
 
     /**
-     * Send one request: Configure, GetResult or Acknowledge.
+     * Send one request: Configure, GetStatus or Acknowledge.
      *
      * @return 0, -EINVAL for invalid Wi-Fi credentials, or the transport error.
      */

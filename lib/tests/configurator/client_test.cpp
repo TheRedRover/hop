@@ -20,7 +20,7 @@ using hop::provisioning::Acknowledge;
 using hop::provisioning::Configure;
 using hop::provisioning::Error;
 using hop::provisioning::ErrorCode;
-using hop::provisioning::GetResult;
+using hop::provisioning::GetStatus;
 using hop::provisioning::Idle;
 using hop::provisioning::Progress;
 using hop::provisioning::ProgressStage;
@@ -101,12 +101,12 @@ class ClientTest : public ::testing::Test {
 
 TEST_F(ClientTest, SendsEachRequestAsOnePacket) {
     EXPECT_EQ(client->send(make_configure()), 0);
-    EXPECT_EQ(client->send(GetResult{42}), 0);
+    EXPECT_EQ(client->send(GetStatus{}), 0);
     EXPECT_EQ(client->send(Acknowledge{42}), 0);
 
     ASSERT_EQ(transport->sent.size(), 3U);
     EXPECT_EQ(hop::provisioning::decode_request(transport->sent[0]), Request{make_configure()});
-    EXPECT_EQ(hop::provisioning::decode_request(transport->sent[1]), Request{GetResult{42}});
+    EXPECT_EQ(hop::provisioning::decode_request(transport->sent[1]), Request{GetStatus{}});
     EXPECT_EQ(hop::provisioning::decode_request(transport->sent[2]), Request{Acknowledge{42}});
 }
 
@@ -121,7 +121,7 @@ TEST_F(ClientTest, KeepsInvalidCredentialsOnTheLaptop) {
 TEST_F(ClientTest, ReportsAFailedSend) {
     transport->send_error = -ECONNRESET;
 
-    EXPECT_EQ(client->send(GetResult{42}), -ECONNRESET);
+    EXPECT_EQ(client->send(GetStatus{}), -ECONNRESET);
 }
 
 TEST_F(ClientTest, ReceivesRepliesInOrder) {
@@ -139,7 +139,7 @@ TEST_F(ClientTest, RejectsRepliesAboutAnotherAttemptOrNone) {
     for (const Packet& packet :
          {encode_packet(Accepted{41}), encode_packet(Progress{41, ProgressStage::Connecting}),
           encode_packet(Result{41, std::nullopt}),
-          encode_packet(Error{41, ErrorCode::UnknownAttempt}), encode_packet(Idle{})}) {
+          encode_packet(Error{41, ErrorCode::AttemptActive}), encode_packet(Idle{})}) {
         transport->incoming.push_back(packet);
 
         int error = 0;
@@ -149,7 +149,7 @@ TEST_F(ClientTest, RejectsRepliesAboutAnotherAttemptOrNone) {
 }
 
 TEST_F(ClientTest, RejectsRequestsFromTheDevice) {
-    for (const Packet& packet : {encode_packet(make_configure()), encode_packet(GetResult{42}),
+    for (const Packet& packet : {encode_packet(make_configure()), encode_packet(GetStatus{}),
                                  encode_packet(Acknowledge{42})}) {
         transport->incoming.push_back(packet);
 

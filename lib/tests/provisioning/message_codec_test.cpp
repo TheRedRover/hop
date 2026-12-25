@@ -19,14 +19,16 @@ enum class MessageType : std::uint8_t {
     Accepted    = 2,
     Progress    = 3,
     Result      = 4,
-    GetResult   = 5,
+    GetStatus   = 5,
     Acknowledge = 6,
     Error       = 7,
     Idle        = 8,
 };
 
-/** Idle carries no attempt ID, so its header holds only the version and the type. */
-const std::vector<std::uint8_t> IDLE_PACKET{0xA1, 0, 0xA2, 0, 1, 1, 8};
+/** Build a message without an attempt ID, whose header holds only the version and the type. */
+std::vector<std::uint8_t> packet_without_attempt(MessageType type) {
+    return {0xA1, 0, 0xA2, 0, 1, 1, static_cast<std::uint8_t>(type)};
+}
 
 /** Build a version 1 message for attempt 1, with the body under key 1 when one is given. */
 std::vector<std::uint8_t> packet(MessageType type, std::initializer_list<std::uint8_t> body = {}) {
@@ -69,8 +71,8 @@ TEST(MessageCodec, EncodesReplies) {
     check(Progress{1, ProgressStage::Connecting}, packet(MessageType::Progress, {0xA1, 0, 1}));
     check(Result{1, std::nullopt}, packet(MessageType::Result, {0xA1, 0, 0xF5}));
     check(Result{1, ResultCode::Timeout}, packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 5}));
-    check(Error{1, ErrorCode::UnknownAttempt}, packet(MessageType::Error, {0xA1, 0, 5}));
-    check(Idle{}, IDLE_PACKET);
+    check(Error{1, ErrorCode::AttemptActive}, packet(MessageType::Error, {0xA1, 0, 2}));
+    check(Idle{}, packet_without_attempt(MessageType::Idle));
 }
 
 /** Read each reply back, and never as a request. */
@@ -84,12 +86,13 @@ TEST(MessageCodec, DecodesRepliesOnlyAsReplies) {
     check(packet(MessageType::Progress, {0xA1, 0, 1}), Progress{1, ProgressStage::Connecting});
     check(packet(MessageType::Result, {0xA1, 0, 0xF5}), Result{1, std::nullopt});
     check(packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 5}), Result{1, ResultCode::Timeout});
-    check(packet(MessageType::Error, {0xA1, 0, 5}), Error{1, ErrorCode::UnknownAttempt});
-    check(IDLE_PACKET, Idle{});
+    check(packet(MessageType::Error, {0xA1, 0, 2}), Error{1, ErrorCode::AttemptActive});
+    check(packet_without_attempt(MessageType::Idle), Idle{});
 }
 
-/** Idle is about no attempt, so an attempt ID makes it malformed. */
-TEST(MessageCodec, RejectsIdleWithAnAttempt) {
+/** GetStatus and Idle are about no particular attempt, so an attempt ID makes them malformed. */
+TEST(MessageCodec, RejectsAnAttemptWhereNoneBelongs) {
+    EXPECT_FALSE(decode_request(packet(MessageType::GetStatus)).has_value());
     EXPECT_FALSE(decode_reply(packet(MessageType::Idle)).has_value());
 }
 
@@ -104,17 +107,17 @@ TEST(MessageCodec, KeepsUnknownCodes) {
     check(packet(MessageType::Error, {0xA1, 0, 9}), Error{1, ErrorCode{9}});
 }
 
-/** Read GetResult and Acknowledge back, and never as replies. */
+/** Read GetStatus and Acknowledge back, and never as replies. */
 TEST(MessageCodec, DecodesQueriesOnlyAsRequests) {
-    const auto query = packet(MessageType::GetResult);
+    const auto query = packet_without_attempt(MessageType::GetStatus);
     const auto ack   = packet(MessageType::Acknowledge);
-    EXPECT_EQ(decode_request(query), Request{GetResult{1}});
+    EXPECT_EQ(decode_request(query), Request{GetStatus{}});
     EXPECT_EQ(decode_request(ack), Request{Acknowledge{1}});
     EXPECT_FALSE(decode_reply(query).has_value());
     EXPECT_FALSE(decode_reply(ack).has_value());
 
     std::array<std::uint8_t, MAX_REQUEST_SIZE> output{};
-    EXPECT_EQ(encode(GetResult{1}, output), query.size());
+    EXPECT_EQ(encode(GetStatus{}, output), query.size());
     EXPECT_EQ(encode(Acknowledge{1}, output), ack.size());
 }
 

@@ -17,6 +17,7 @@ using hop::provisioning::Accepted;
 using hop::provisioning::AttemptId;
 using hop::provisioning::Configure;
 using hop::provisioning::Error;
+using hop::provisioning::Idle;
 using hop::provisioning::Progress;
 using hop::provisioning::Reply;
 using hop::provisioning::Result;
@@ -167,8 +168,8 @@ TEST_F(ControllerTest, ForgetsUnacknowledgedSuccessOnRestart) {
     wifi->requests.at(0).complete(std::nullopt);
     restart();
 
-    controller->handle_get_result({42}, session);
-    EXPECT_EQ(session->replies.back(), Reply(Error{42, ErrorCode::UnknownAttempt}));
+    controller->handle_get_status(session);
+    EXPECT_EQ(session->replies.back(), Reply(Idle{}));
 
     controller->handle_configure(configure(43), session);
     EXPECT_EQ(session->replies.back(), Reply(Accepted{43}));
@@ -194,13 +195,13 @@ TEST_F(ControllerTest, ReportsSuccessWithoutClosingSetup) {
     EXPECT_EQ(session->replies.back(), Reply(Result{42, std::nullopt}));
 }
 
-/** After a reconnect, GetResult makes the new session the one that gets the result. */
+/** After a reconnect, GetStatus makes the new session the one that gets the result. */
 TEST_F(ControllerTest, DeliversResultToReconnectedSession) {
     controller->handle_configure(configure(42), session);
     session.reset();
 
     const auto reconnected = std::make_shared<FakeSession>(log);
-    controller->handle_get_result({42}, reconnected);
+    controller->handle_get_status(reconnected);
     wifi->requests.at(0).complete(ResultCode::AuthenticationFailed);
 
     const std::vector<Reply> expected{Progress{42, ProgressStage::Connecting},
@@ -213,13 +214,11 @@ TEST_F(ControllerTest, RejectedRequestsCannotRedirectTheResult) {
     controller->handle_configure(configure(42), session);
 
     const auto other = std::make_shared<FakeSession>(log);
-    controller->handle_get_result({99}, other);
     controller->handle_configure(configure(99), other);
     controller->handle_acknowledge({99}, other);
     wifi->requests.at(0).complete(std::nullopt);
 
-    const std::vector<Reply> expected{Error{99, ErrorCode::UnknownAttempt},
-                                      Error{99, ErrorCode::AttemptActive}};
+    const std::vector<Reply> expected{Error{99, ErrorCode::AttemptActive}};
     EXPECT_EQ(other->replies, expected);
     EXPECT_EQ(session->replies.back(), Reply(Result{42, std::nullopt}));
 }
@@ -231,7 +230,7 @@ TEST_F(ControllerTest, KeepsResultWithoutConnectedSession) {
     wifi->requests.at(0).complete(ResultCode::NetworkNotFound);
 
     const auto other = std::make_shared<FakeSession>(log);
-    controller->handle_get_result({42}, other);
+    controller->handle_get_status(other);
 
     const std::vector<Reply> expected{Result{42, ResultCode::NetworkNotFound}};
     EXPECT_EQ(other->replies, expected);
@@ -247,7 +246,7 @@ TEST_F(ControllerTest, IgnoresOutcomeOfEarlierAttempt) {
     wifi->requests.at(0).complete(std::nullopt);
     EXPECT_TRUE(log.empty());
 
-    controller->handle_get_result({42}, session);
+    controller->handle_get_status(session);
     EXPECT_EQ(session->replies.back(), Reply(Progress{42, ProgressStage::Connecting}));
 }
 
@@ -264,7 +263,7 @@ TEST_F(ControllerTest, CompletesSetupOnMatchingAcknowledge) {
     log.clear();
     controller->handle_acknowledge({42}, session);
     controller->handle_acknowledge({42}, session);
-    controller->handle_get_result({42}, session);
+    controller->handle_get_status(session);
     EXPECT_EQ(log, Log{"complete setup"});
 }
 

@@ -13,6 +13,7 @@ using detail::Overloaded;
 using hop::provisioning::Accepted;
 using hop::provisioning::AttemptId;
 using hop::provisioning::Error;
+using hop::provisioning::Idle;
 using hop::provisioning::Progress;
 using hop::provisioning::Reply;
 using hop::provisioning::Result;
@@ -137,37 +138,20 @@ Decision StateMachine::on_wifi_finished(AttemptId id, std::optional<ResultCode> 
     return std::visit(handle, m_state);
 }
 
-Reply StateMachine::on_get_result(AttemptId id) const {
-    // By state, for the attempt that the state holds:
-    // - Idle: none, so UnknownAttempt.
+Reply StateMachine::on_get_status() const {
+    // By state:
+    // - Idle: no attempt, so Idle.
     // - Failed: Result with the failure code.
     // - Starting: Progress Connecting.
     // - Configured: Result with success.
-    // Any other ID gets UnknownAttempt.
-    const Reply unknown = Error{id, ErrorCode::UnknownAttempt};
-
     const Overloaded handle{
-        [&](const IdleState&) { return unknown; },
-        [&](const FailedState& failed) -> Reply {
-            if (failed.id != id) {
-                return unknown;
-            }
-
-            return Result{id, failed.code};
+        [](const IdleState&) -> Reply { return Idle{}; },
+        [](const FailedState& failed) -> Reply { return Result{failed.id, failed.code}; },
+        [](const StartingState& starting) -> Reply {
+            return Progress{starting.id, ProgressStage::Connecting};
         },
-        [&](const StartingState& starting) -> Reply {
-            if (starting.id != id) {
-                return unknown;
-            }
-
-            return Progress{id, ProgressStage::Connecting};
-        },
-        [&](const ConfiguredState& configured) -> Reply {
-            if (configured.id != id) {
-                return unknown;
-            }
-
-            return Result{id, std::nullopt};
+        [](const ConfiguredState& configured) -> Reply {
+            return Result{configured.id, std::nullopt};
         },
     };
 

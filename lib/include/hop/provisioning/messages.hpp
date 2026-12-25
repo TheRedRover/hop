@@ -20,11 +20,12 @@ struct Configure {
     bool operator==(const Configure&) const = default;
 };
 
-/** Query the progress or result of an attempt, including after a reconnect. */
-struct GetResult {
-    AttemptId attempt_id;
-
-    bool operator==(const GetResult&) const = default;
+/**
+ * Ask about the device's current attempt, whichever it is. The reply carries its ID, so a
+ * configurator that reconnects or restarts learns what the device is doing.
+ */
+struct GetStatus {
+    bool operator==(const GetStatus&) const = default;
 };
 
 /** Acknowledge a successful result so the device can close setup. */
@@ -71,7 +72,7 @@ struct Idle {
 };
 
 /** Messages the configurator sends to the device. */
-using Request = std::variant<Configure, GetResult, Acknowledge>;
+using Request = std::variant<Configure, GetStatus, Acknowledge>;
 
 /** Messages the device sends to the configurator. */
 using Reply = std::variant<Accepted, Progress, Result, Error, Idle>;

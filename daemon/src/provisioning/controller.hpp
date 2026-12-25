@@ -19,7 +19,7 @@ namespace hop::daemon::provisioning {
  *
  * Requests come from configurator sessions, and the Wi-Fi outcome comes from the adapter.
  * Sessions are held weakly, so a closed connection simply misses its reply. The final Result
- * goes to the latest session told to wait for it, and any session can still ask GetResult.
+ * goes to the latest session told to wait for it, and any session can still ask GetStatus.
  */
 class Controller final : public RequestHandler {
   public:
@@ -33,9 +33,8 @@ class Controller final : public RequestHandler {
     void handle_configure(const hop::provisioning::Configure& request,
                           std::weak_ptr<Session> session) override;
 
-    /** Reply with progress, a result or an error. Progress also sends this session the result. */
-    void handle_get_result(hop::provisioning::GetResult query,
-                           std::weak_ptr<Session> session) override;
+    /** Reply about the current attempt. Progress also sends this session the result. */
+    void handle_get_status(std::weak_ptr<Session> session) override;
 
     /** End setup if the acknowledgement matches the successful attempt. */
     void handle_acknowledge(hop::provisioning::Acknowledge ack,

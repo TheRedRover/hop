@@ -12,7 +12,7 @@ TEST(ReplyText, NamesEachReplyWithItsAttemptAndDetail) {
     EXPECT_EQ(to_string(Result{42, std::nullopt}), "result 42: success");
     EXPECT_EQ(to_string(Result{42, ResultCode::AuthenticationFailed}),
               "result 42: AuthenticationFailed");
-    EXPECT_EQ(to_string(Error{42, ErrorCode::UnknownAttempt}), "error 42: UnknownAttempt");
+    EXPECT_EQ(to_string(Error{42, ErrorCode::AttemptActive}), "error 42: AttemptActive");
     EXPECT_EQ(to_string(Idle{}), "idle");
 }
 

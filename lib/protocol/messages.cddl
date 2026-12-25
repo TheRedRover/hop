@@ -2,7 +2,7 @@
 ; Encode one CBOR map per encrypted message, with numeric keys in strictly
 ; increasing order in every map. Reject duplicate keys, unknown fields,
 ; unsupported versions and trailing data.
-message = configure / accepted / progress / result / get-result / acknowledge / error / idle
+message = configure / accepted / progress / result / get-status / acknowledge / error / idle
 
 version = 1
 attempt-id = uint
@@ -12,18 +12,19 @@ TYPE-CONFIGURE   = 1
 TYPE-ACCEPTED    = 2
 TYPE-PROGRESS    = 3
 TYPE-RESULT      = 4
-TYPE-GET-RESULT  = 5
+TYPE-GET-STATUS  = 5
 TYPE-ACKNOWLEDGE = 6
 TYPE-ERROR       = 7
 TYPE-IDLE        = 8
 
-; Key 0 holds {version, message type, attempt ID}, without the ID when there is no
-; attempt. Key 1 holds the optional body.
+; Key 0 holds {version, message type, attempt ID}. GetStatus asks about whatever
+; attempt the device has, and Idle says it has none, so neither carries the ID.
+; Key 1 holds the optional body.
 configure   = {0: {0: version, 1: TYPE-CONFIGURE,   2: attempt-id}, 1: configure-body}
 accepted    = {0: {0: version, 1: TYPE-ACCEPTED,    2: attempt-id}}
 progress    = {0: {0: version, 1: TYPE-PROGRESS,    2: attempt-id}, 1: progress-body}
 result      = {0: {0: version, 1: TYPE-RESULT,      2: attempt-id}, 1: result-body}
-get-result  = {0: {0: version, 1: TYPE-GET-RESULT,  2: attempt-id}}
+get-status  = {0: {0: version, 1: TYPE-GET-STATUS}}
 acknowledge = {0: {0: version, 1: TYPE-ACKNOWLEDGE, 2: attempt-id}}
 error       = {0: {0: version, 1: TYPE-ERROR,       2: attempt-id}, 1: error-body}
 idle        = {0: {0: version, 1: TYPE-IDLE}}
@@ -41,7 +42,7 @@ progress-body = {0: progress-stage}
 ; Result codes: 1 interrupted, 2 authentication failed, 3 network not found,
 ; 4 no address, 5 timeout, 6 connection failed. Unknown codes mean failure.
 ; Error codes: 1 invalid credentials, 2 attempt active,
-; 3 attempt already completed, 4 configuration closed, 5 unknown attempt.
+; 3 attempt already completed, 4 configuration closed.
 error-code = uint
 result-body = success-result / failed-result
 success-result = {0: true}

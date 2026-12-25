@@ -196,8 +196,8 @@ void Connection::dispatch(const Request& request) {
         [this](const hop::provisioning::Configure& configure) {
             m_handler.handle_configure(configure, weak_from_this());
         },
-        [this](const hop::provisioning::GetResult& query) {
-            m_handler.handle_get_result(query, weak_from_this());
+        [this](const hop::provisioning::GetStatus&) {
+            m_handler.handle_get_status(weak_from_this());
         },
         [this](const hop::provisioning::Acknowledge& ack) {
             m_handler.handle_acknowledge(ack, weak_from_this());

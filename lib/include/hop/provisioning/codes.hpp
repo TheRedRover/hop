@@ -27,7 +27,6 @@ enum class ErrorCode : std::uint64_t {
     AttemptActive           = 2, ///< Another attempt is running.
     AttemptAlreadyCompleted = 3, ///< Reused a failed attempt ID.
     ConfigurationClosed     = 4, ///< Setup is already done.
-    UnknownAttempt          = 5, ///< No such attempt.
 };
 
 /** Return a diagnostic name for a progress stage. */
@@ -74,8 +73,6 @@ constexpr std::string_view to_string(ErrorCode code) noexcept {
             return "AttemptAlreadyCompleted";
         case ErrorCode::ConfigurationClosed:
             return "ConfigurationClosed";
-        case ErrorCode::UnknownAttempt:
-            return "UnknownAttempt";
     }
 
     return "Unknown";

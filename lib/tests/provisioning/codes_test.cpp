@@ -13,6 +13,6 @@ TEST(Codes, FormatsKnownAndUnknownCodes) {
     EXPECT_EQ(to_string(ResultCode::AuthenticationFailed), "AuthenticationFailed");
     EXPECT_EQ(to_string(static_cast<ResultCode>(0)), "Unknown");
 
-    EXPECT_EQ(to_string(ErrorCode::UnknownAttempt), "UnknownAttempt");
+    EXPECT_EQ(to_string(ErrorCode::ConfigurationClosed), "ConfigurationClosed");
     EXPECT_EQ(to_string(static_cast<ErrorCode>(0)), "Unknown");
 }
