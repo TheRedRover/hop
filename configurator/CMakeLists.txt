@@ -14,9 +14,13 @@ target_link_libraries(hop_linux_configurator PUBLIC hop_configurator hop_systemd
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 add_executable(hop-configurator
     src/gui/device_table_model.cpp
+    src/gui/device_view.cpp
+    src/gui/icons.cpp
+    src/gui/icons.qrc
     src/gui/main.cpp
     src/gui/main_window.cpp
     src/gui/row_delegates.cpp
+    src/gui/theme.cpp
 )
-set_target_properties(hop-configurator PROPERTIES AUTOMOC ON)
+set_target_properties(hop-configurator PROPERTIES AUTOMOC ON AUTORCC ON)
 target_link_libraries(hop-configurator PRIVATE hop_linux_configurator Qt6::Widgets)

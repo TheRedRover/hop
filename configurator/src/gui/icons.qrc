@@ -1,0 +1,20 @@
+<RCC>
+    <qresource prefix="/icons">
+        <file alias="check.svg">icons/check.svg</file>
+        <file alias="chevron-down.svg">icons/chevron-down.svg</file>
+        <file alias="clock.svg">icons/clock.svg</file>
+        <file alias="cpu.svg">icons/cpu.svg</file>
+        <file alias="error.svg">icons/error.svg</file>
+        <file alias="eye.svg">icons/eye.svg</file>
+        <file alias="eye-off.svg">icons/eye-off.svg</file>
+        <file alias="folder.svg">icons/folder.svg</file>
+        <file alias="key.svg">icons/key.svg</file>
+        <file alias="play.svg">icons/play.svg</file>
+        <file alias="logo.svg">icons/logo.svg</file>
+        <file alias="plus.svg">icons/plus.svg</file>
+        <file alias="retry.svg">icons/retry.svg</file>
+        <file alias="stop.svg">icons/stop.svg</file>
+        <file alias="trash.svg">icons/trash.svg</file>
+        <file alias="wifi.svg">icons/wifi.svg</file>
+    </qresource>
+</RCC>

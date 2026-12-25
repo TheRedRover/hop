@@ -4,6 +4,9 @@
 #include "device_table.hpp"
 #include <QAbstractTableModel>
 #include <QString>
+#include <QStringList>
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,15 +19,48 @@ class DeviceTableModel final : public QAbstractTableModel {
   public:
     /** The columns, in display order. */
     enum Column {
-        IdColumn,     ///< The device ID, typed into rows added by hand.
-        NearbyColumn, ///< Whether the scanner has found the device.
+        IdColumn,     ///< The device ID, typed into rows added by hand, and whether it is near.
         KeyColumn,    ///< Where the key comes from. The key itself is never shown.
+        StatusColumn, ///< How far the attempt has got, or how it ended.
+        ActionColumn, ///< The button that starts or retries the attempt.
         RemoveColumn, ///< The button that removes the row.
         ColumnCount,  ///< Not a column: how many there are.
     };
 
+    /** How a status cell is coloured, and which mark stands in front of its text. */
+    enum class Tone {
+        Neutral, ///< Nothing has happened yet: soft text, no mark.
+        Waiting, ///< Queued, or cancelled: grey text with a clock.
+        Busy,    ///< Running: blue text with a spinner.
+        Success, ///< Configured: green text with a check mark.
+        Danger,  ///< Failed: red text with an exclamation mark.
+    };
+
     /** Tells a button delegate whether its button works now. */
     static constexpr int ENABLED_ROLE = Qt::UserRole;
+
+    /** Gives a status cell its Tone, as an int. */
+    static constexpr int TONE_ROLE = Qt::UserRole + 1;
+
+    /** Gives the frame of the spinner in busy cells, as an int that keeps growing. */
+    static constexpr int FRAME_ROLE = Qt::UserRole + 2;
+
+    /** Tells the ID cell whether the scanner has found the device. */
+    static constexpr int NEARBY_ROLE = Qt::UserRole + 3;
+
+    /** The counts that the overview shows. */
+    struct Overview {
+        int rows       = 0; ///< Every row.
+        int found      = 0; ///< Rows whose device the scanner has found.
+        int ready      = 0; ///< Rows whose Start button works.
+        int configured = 0; ///< Rows whose device joined the network.
+        int failed     = 0; ///< Rows whose last attempt failed.
+        int running    = 0; ///< Rows whose attempt is queued or running.
+    };
+
+    /** Return every text the action button can show, so a view can make room for the widest. */
+    [[nodiscard]]
+    static QStringList action_texts();
 
     /** Start with an empty table. */
     explicit DeviceTableModel(QObject* parent = nullptr) : QAbstractTableModel(parent) {}
@@ -40,6 +76,33 @@ class DeviceTableModel final : public QAbstractTableModel {
 
     /** Remove a row if the table allows it. */
     void remove_row(int row);
+
+    /**
+     * Return what an attempt needs to reach the device of a row whose button works, or nullopt
+     * for any other row.
+     */
+    [[nodiscard]]
+    std::optional<hop::security::TlsCredentials> credentials(int row) const;
+
+    /** Record that the device's attempt was pushed to the queue under this number. */
+    void attempt_queued(const std::string& device_id, std::size_t attempt);
+
+    /** Show a stage of a queued attempt. */
+    void attempt_stage(std::size_t attempt, AttemptStage stage);
+
+    /** Show how a queued attempt ended. */
+    void attempt_finished(std::size_t attempt, const AttemptOutcome& outcome);
+
+    /** Count the rows for the overview. */
+    [[nodiscard]]
+    Overview overview() const;
+
+    /** Return whether any row's action button works now. */
+    [[nodiscard]]
+    bool any_action() const;
+
+    /** Move every spinner one frame on. */
+    void advance_animation();
 
     int rowCount(const QModelIndex& parent = {}) const override;
     int columnCount(const QModelIndex& parent = {}) const override;
@@ -58,6 +121,7 @@ class DeviceTableModel final : public QAbstractTableModel {
 
     DeviceTable m_table;
     std::vector<DeviceRow> m_rows; // What the view shows now.
+    int m_frame = 0;               // The spinner frame of busy cells.
 };
 
 } // namespace hop::configurator::gui

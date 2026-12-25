@@ -1,10 +1,16 @@
 #include "gui/device_table_model.hpp"
+#include "gui/icons.hpp"
+#include "gui/theme.hpp"
+#include "hop/detail/overloaded.hpp"
+#include "hop/provisioning/codes.hpp"
 #include <QApplication>
 #include <QBrush>
 #include <QPalette>
 #include <QStringList>
-#include <QStyle>
+#include <cerrno>
+#include <cstring>
 #include <utility>
+#include <variant>
 
 namespace hop::configurator::gui {
 namespace {
@@ -58,7 +64,162 @@ QString key_text(const DeviceRow& row) {
     return QStringLiteral("Type the key");
 }
 
+/** Return what a running attempt is doing now. */
+QString stage_text(const std::optional<AttemptStage>& stage) {
+    if (!stage.has_value()) {
+        return QStringLiteral("Starting");
+    }
+
+    switch (*stage) {
+        case AttemptStage::Connecting:
+            return QStringLiteral("Connecting");
+        case AttemptStage::Configuring:
+            return QStringLiteral("Provisioning");
+        case AttemptStage::Reconnecting:
+            return QStringLiteral("Reconnecting");
+    }
+
+    return QStringLiteral("Running");
+}
+
+/** Return why the device could not join the network. */
+QString result_text(provisioning::ResultCode code) {
+    switch (code) {
+        case provisioning::ResultCode::Interrupted:
+            return QStringLiteral("Join interrupted");
+        case provisioning::ResultCode::AuthenticationFailed:
+            return QStringLiteral("Wrong passphrase");
+        case provisioning::ResultCode::NetworkNotFound:
+            return QStringLiteral("Network not found");
+        case provisioning::ResultCode::NoAddress:
+            return QStringLiteral("No IP address");
+        case provisioning::ResultCode::Timeout:
+            return QStringLiteral("Join timed out");
+        case provisioning::ResultCode::ConnectionFailed:
+            break;
+    }
+
+    return QStringLiteral("Could not join");
+}
+
+/** Return why the device refused the request. */
+QString error_text(provisioning::ErrorCode code) {
+    switch (code) {
+        case provisioning::ErrorCode::InvalidCredentials:
+            return QStringLiteral("Wi-Fi settings refused");
+        case provisioning::ErrorCode::AttemptActive:
+            return QStringLiteral("Busy with another attempt");
+        case provisioning::ErrorCode::AttemptAlreadyCompleted:
+            return QStringLiteral("Attempt already used");
+        case provisioning::ErrorCode::ConfigurationClosed:
+            return QStringLiteral("Setup already closed");
+    }
+
+    return QStringLiteral("Refused");
+}
+
+/** Return why the attempt could not reach the device. */
+QString unreachable_text(int error) {
+    switch (error) {
+        case -EPROTO:
+            return QStringLiteral("Wrong key");
+        case -ECANCELED:
+            return QStringLiteral("Cancelled");
+        case -EHOSTDOWN:
+            return QStringLiteral("Out of range");
+        case -ETIMEDOUT:
+            return QStringLiteral("No answer");
+        default:
+            return QStringLiteral("Unreachable: %1").arg(QString::fromLocal8Bit(strerror(-error)));
+    }
+}
+
+/** Return how an attempt ended. */
+QString outcome_text(const AttemptOutcome& outcome) {
+    // By outcome: each one names its own reason.
+    return std::visit(
+        hop::detail::Overloaded{
+            [](const Succeeded& succeeded) {
+                return succeeded.acknowledged ? QStringLiteral("Configured")
+                                              : QStringLiteral("Configured, setup still open");
+            },
+            [](const Failed& failed) { return result_text(failed.code); },
+            [](const Rejected& rejected) { return error_text(rejected.code); },
+            [](const Unreachable& unreachable) { return unreachable_text(unreachable.error); },
+        },
+        outcome);
+}
+
+/** Return the status text of a row. */
+QString status_text(const DeviceRow& row) {
+    switch (row.state) {
+        case AttemptState::NotStarted:
+            return row.action == RowAction::Start ? QStringLiteral("Ready") : QString();
+        case AttemptState::Queued:
+            return QStringLiteral("Waiting");
+        case AttemptState::Running:
+            return stage_text(row.stage);
+        case AttemptState::Finished:
+            break;
+    }
+
+    return row.outcome.has_value() ? outcome_text(*row.outcome) : QString();
+}
+
+/** Return how a row's status is coloured. */
+DeviceTableModel::Tone status_tone(const DeviceRow& row) {
+    using Tone = DeviceTableModel::Tone;
+    switch (row.state) {
+        case AttemptState::NotStarted:
+            return Tone::Neutral;
+        case AttemptState::Queued:
+            return Tone::Waiting;
+        case AttemptState::Running:
+            return Tone::Busy;
+        case AttemptState::Finished:
+            break;
+    }
+
+    if (!row.outcome.has_value()) {
+        return Tone::Neutral;
+    }
+
+    if (std::holds_alternative<Succeeded>(*row.outcome)) {
+        return Tone::Success;
+    }
+
+    // A cancelled attempt did nothing wrong.
+    const auto* unreachable = std::get_if<Unreachable>(&*row.outcome);
+    if (unreachable != nullptr && unreachable->error == -ECANCELED) {
+        return Tone::Waiting;
+    }
+
+    return Tone::Danger;
+}
+
+// The texts of the action button.
+const QString START_TEXT = QStringLiteral("Start");
+const QString RETRY_TEXT = QStringLiteral("Retry");
+
+/** Return the text of the action button, which is disabled for a row that cannot start yet. */
+QString action_text(const DeviceRow& row) {
+    switch (row.action) {
+        case RowAction::Start:
+            return START_TEXT;
+        case RowAction::Retry:
+            return RETRY_TEXT;
+        case RowAction::None:
+            break;
+    }
+
+    return row.state == AttemptState::NotStarted ? START_TEXT : QString();
+}
+
 } // namespace
+
+QStringList DeviceTableModel::action_texts() {
+    return {START_TEXT, RETRY_TEXT};
+}
 
 void DeviceTableModel::add_found(const std::string& device_id) {
     m_table.add_found(device_id);
@@ -91,6 +252,72 @@ void DeviceTableModel::remove_row(int row) {
     endResetModel();
 }
 
+std::optional<hop::security::TlsCredentials> DeviceTableModel::credentials(int row) const {
+    if (row < 0 || row >= rowCount()) {
+        return std::nullopt;
+    }
+
+    const std::optional<std::string>& device_id = m_rows[static_cast<std::size_t>(row)].device_id;
+    if (!device_id.has_value()) {
+        return std::nullopt;
+    }
+
+    return m_table.credentials(*device_id);
+}
+
+void DeviceTableModel::attempt_queued(const std::string& device_id, std::size_t attempt) {
+    m_table.attempt_queued(device_id, attempt);
+    refresh();
+}
+
+void DeviceTableModel::attempt_stage(std::size_t attempt, AttemptStage stage) {
+    m_table.attempt_stage(attempt, stage);
+    refresh();
+}
+
+void DeviceTableModel::attempt_finished(std::size_t attempt, const AttemptOutcome& outcome) {
+    m_table.attempt_finished(attempt, outcome);
+    refresh();
+}
+
+DeviceTableModel::Overview DeviceTableModel::overview() const {
+    Overview overview;
+    overview.rows = static_cast<int>(m_rows.size());
+    for (const DeviceRow& row : m_rows) {
+        overview.found += row.nearby ? 1 : 0;
+        overview.ready += row.action == RowAction::Start ? 1 : 0;
+
+        const Tone tone = status_tone(row);
+        overview.configured += tone == Tone::Success ? 1 : 0;
+        overview.failed += tone == Tone::Danger ? 1 : 0;
+        overview.running += tone == Tone::Waiting || tone == Tone::Busy ? 1 : 0;
+    }
+
+    return overview;
+}
+
+bool DeviceTableModel::any_action() const {
+    for (const DeviceRow& row : m_rows) {
+        if (row.action != RowAction::None) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void DeviceTableModel::advance_animation() {
+    ++m_frame;
+
+    // Only the spinners change, and no editor is ever open in a status cell.
+    for (std::size_t row = 0; row < m_rows.size(); ++row) {
+        if (status_tone(m_rows[row]) == Tone::Busy) {
+            const QModelIndex cell = index(static_cast<int>(row), StatusColumn);
+            emit dataChanged(cell, cell, {FRAME_ROLE});
+        }
+    }
+}
+
 int DeviceTableModel::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
 }
@@ -111,10 +338,12 @@ QVariant DeviceTableModel::data(const QModelIndex& index, int role) const {
         switch (column) {
             case IdColumn:
                 return id_text(row);
-            case NearbyColumn:
-                return row.nearby ? QStringLiteral("Yes") : QStringLiteral("No");
             case KeyColumn:
                 return key_text(row);
+            case StatusColumn:
+                return status_text(row);
+            case ActionColumn:
+                return action_text(row);
             default:
                 return {};
         }
@@ -136,13 +365,42 @@ QVariant DeviceTableModel::data(const QModelIndex& index, int role) const {
         return {};
     }
 
-    if (role == Qt::ToolTipRole && (column == IdColumn || column == KeyColumn)) {
+    if (role == NEARBY_ROLE && column == IdColumn) {
+        return row.nearby;
+    }
+
+    if (role == TONE_ROLE && column == StatusColumn) {
+        return static_cast<int>(status_tone(row));
+    }
+
+    if (role == FRAME_ROLE) {
+        return m_frame;
+    }
+
+    // A key in front of the key's source, and a play or retry arrow in the action button.
+    if (role == Qt::DecorationRole && column == KeyColumn && row.key != KeySource::None) {
+        return line_icon(QStringLiteral("key"), theme::ICON);
+    }
+
+    if (role == Qt::DecorationRole && column == ActionColumn) {
+        const QString text = action_text(row);
+        if (text.isEmpty()) {
+            return {};
+        }
+
+        return line_icon(text == RETRY_TEXT ? QStringLiteral("retry") : QStringLiteral("play"),
+                         theme::LINK, theme::DISABLED_TEXT);
+    }
+
+    // The tooltip of the action button says why it is disabled.
+    if (role == Qt::ToolTipRole && (column == IdColumn || column == KeyColumn ||
+                                    (column == ActionColumn && row.action == RowAction::None))) {
         const QString problems = describe(row);
         return problems.isEmpty() ? QVariant() : QVariant(problems);
     }
 
-    if (role == Qt::DecorationRole && column == RemoveColumn) {
-        return QApplication::style()->standardIcon(QStyle::SP_TrashIcon);
+    if (role == ENABLED_ROLE && column == ActionColumn) {
+        return row.action != RowAction::None;
     }
 
     if (role == ENABLED_ROLE && column == RemoveColumn) {
@@ -159,11 +417,11 @@ QVariant DeviceTableModel::headerData(int section, Qt::Orientation orientation, 
 
     switch (section) {
         case IdColumn:
-            return QStringLiteral("Device ID");
-        case NearbyColumn:
-            return QStringLiteral("Nearby");
+            return QStringLiteral("DEVICE ID");
         case KeyColumn:
-            return QStringLiteral("Key");
+            return QStringLiteral("KEY");
+        case StatusColumn:
+            return QStringLiteral("STATUS");
         default:
             return {};
     }
