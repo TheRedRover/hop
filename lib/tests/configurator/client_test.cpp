@@ -21,6 +21,7 @@ using hop::provisioning::Configure;
 using hop::provisioning::Error;
 using hop::provisioning::ErrorCode;
 using hop::provisioning::GetResult;
+using hop::provisioning::Idle;
 using hop::provisioning::Progress;
 using hop::provisioning::ProgressStage;
 using hop::provisioning::Reply;
@@ -134,11 +135,11 @@ TEST_F(ClientTest, ReceivesRepliesInOrder) {
     EXPECT_EQ(error, 0);
 }
 
-TEST_F(ClientTest, RejectsRepliesAboutAnotherAttempt) {
+TEST_F(ClientTest, RejectsRepliesAboutAnotherAttemptOrNone) {
     for (const Packet& packet :
          {encode_packet(Accepted{41}), encode_packet(Progress{41, ProgressStage::Connecting}),
           encode_packet(Result{41, std::nullopt}),
-          encode_packet(Error{41, ErrorCode::UnknownAttempt})}) {
+          encode_packet(Error{41, ErrorCode::UnknownAttempt}), encode_packet(Idle{})}) {
         transport->incoming.push_back(packet);
 
         int error = 0;

@@ -1,4 +1,5 @@
 #include "hop/configurator/client.hpp"
+#include "hop/detail/overloaded.hpp"
 #include "hop/provisioning/message_codec.hpp"
 #include "hop/security/wipe.hpp"
 #include <array>
@@ -45,10 +46,12 @@ std::optional<Reply> Client::receive(AttemptId expected, std::chrono::millisecon
     const auto size            = static_cast<std::size_t>(length);
     std::optional<Reply> reply = hop::provisioning::decode_reply(std::span(packet.data(), size));
 
-    // Every reply type carries the attempt ID. A reply about another attempt means that the
-    // device and the laptop disagree about what is going on.
-    const auto is_expected = [expected](const auto& message) {
-        return message.attempt_id == expected;
+    // By reply type: whether it is about the expected attempt. A reply about another attempt
+    // means that the device and the laptop disagree about what is going on. Idle is about no
+    // attempt at all.
+    const hop::detail::Overloaded is_expected{
+        [](const hop::provisioning::Idle&) { return false; },
+        [expected](const auto& message) { return message.attempt_id == expected; },
     };
 
     if (!reply.has_value() || !std::visit(is_expected, *reply)) {

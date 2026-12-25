@@ -24,7 +24,7 @@ std::string line(std::string_view name, AttemptId id, std::string_view detail = 
 } // namespace
 
 std::string to_string(const Reply& reply) {
-    // Add the stage or the outcome for the replies that carry one.
+    // Add the stage or the outcome for the replies that carry one. Idle has no attempt ID.
     return std::visit(
         detail::Overloaded{
             [](const Accepted& accepted) { return line("accepted", accepted.attempt_id); },
@@ -41,6 +41,7 @@ std::string to_string(const Reply& reply) {
             [](const Error& error) {
                 return line("error", error.attempt_id, to_string(error.code));
             },
+            [](const Idle&) { return std::string("idle"); },
         },
         reply);
 }

@@ -28,6 +28,7 @@ class MessageSchema(unittest.TestCase):
             "a1 00 a3 0001 0105 0201",  # GetResult
             "a1 00 a3 0001 0106 0201",  # Acknowledge
             "a2 00 a3 0001 0107 0201 01 a1 0001",  # Error
+            "a1 00 a2 0001 0108",  # Idle
         ):
             with self.subTest(message=message):
                 self.check_message(message, True)
@@ -39,7 +40,8 @@ class MessageSchema(unittest.TestCase):
             "a2 00 a3 0001 0103 0201 01 a1 00f5",  # Boolean stage
             "a1 00 a3 0001 0101 0201",  # Missing Configure body
             "a1 00 a3 0002 0102 0201",  # Unknown version
-            "a1 00 a3 0001 0108 0201",  # Unknown message type
+            "a1 00 a3 0001 0108 0201",  # Idle with an attempt ID
+            "a1 00 a3 0001 0109 0201",  # Unknown message type
         ):
             with self.subTest(message=message):
                 self.check_message(message, False)

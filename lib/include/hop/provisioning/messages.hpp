@@ -65,11 +65,16 @@ struct Error {
     bool operator==(const Error&) const = default;
 };
 
+/** Report that the device has no attempt, so it waits for Configure. */
+struct Idle {
+    bool operator==(const Idle&) const = default;
+};
+
 /** Messages the configurator sends to the device. */
 using Request = std::variant<Configure, GetResult, Acknowledge>;
 
 /** Messages the device sends to the configurator. */
-using Reply = std::variant<Accepted, Progress, Result, Error>;
+using Reply = std::variant<Accepted, Progress, Result, Error, Idle>;
 
 } // namespace hop::provisioning
 

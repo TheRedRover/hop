@@ -22,7 +22,11 @@ enum class MessageType : std::uint8_t {
     GetResult   = 5,
     Acknowledge = 6,
     Error       = 7,
+    Idle        = 8,
 };
+
+/** Idle carries no attempt ID, so its header holds only the version and the type. */
+const std::vector<std::uint8_t> IDLE_PACKET{0xA1, 0, 0xA2, 0, 1, 1, 8};
 
 /** Build a version 1 message for attempt 1, with the body under key 1 when one is given. */
 std::vector<std::uint8_t> packet(MessageType type, std::initializer_list<std::uint8_t> body = {}) {
@@ -66,6 +70,7 @@ TEST(MessageCodec, EncodesReplies) {
     check(Result{1, std::nullopt}, packet(MessageType::Result, {0xA1, 0, 0xF5}));
     check(Result{1, ResultCode::Timeout}, packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 5}));
     check(Error{1, ErrorCode::UnknownAttempt}, packet(MessageType::Error, {0xA1, 0, 5}));
+    check(Idle{}, IDLE_PACKET);
 }
 
 /** Read each reply back, and never as a request. */
@@ -80,6 +85,12 @@ TEST(MessageCodec, DecodesRepliesOnlyAsReplies) {
     check(packet(MessageType::Result, {0xA1, 0, 0xF5}), Result{1, std::nullopt});
     check(packet(MessageType::Result, {0xA2, 0, 0xF4, 1, 5}), Result{1, ResultCode::Timeout});
     check(packet(MessageType::Error, {0xA1, 0, 5}), Error{1, ErrorCode::UnknownAttempt});
+    check(IDLE_PACKET, Idle{});
+}
+
+/** Idle is about no attempt, so an attempt ID makes it malformed. */
+TEST(MessageCodec, RejectsIdleWithAnAttempt) {
+    EXPECT_FALSE(decode_reply(packet(MessageType::Idle)).has_value());
 }
 
 /** Keep codes this build does not know, so a newer device can still report them. */
@@ -182,10 +193,10 @@ TEST(MessageCodec, RejectsUnknownVersionAndType) {
     version_2[4]   = 2;
     EXPECT_FALSE(decode_reply(version_2).has_value());
 
-    auto type_8 = packet(MessageType::Accepted);
-    type_8[6]   = 8;
-    EXPECT_FALSE(decode_reply(type_8).has_value());
-    EXPECT_FALSE(decode_request(type_8).has_value());
+    auto type_9 = packet(MessageType::Accepted);
+    type_9[6]   = 9;
+    EXPECT_FALSE(decode_reply(type_9).has_value());
+    EXPECT_FALSE(decode_request(type_9).has_value());
 }
 
 /** Fail cleanly when the output buffer is too small. */

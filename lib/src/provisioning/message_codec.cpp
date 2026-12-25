@@ -18,6 +18,7 @@ constexpr auto RESULT         = ZcborMessage::message_result_m_c;
 constexpr auto GET_RESULT     = ZcborMessage::message_get_result_m_c;
 constexpr auto ACKNOWLEDGE    = ZcborMessage::message_acknowledge_m_c;
 constexpr auto ERROR          = ZcborMessage::message_error_m_c;
+constexpr auto IDLE           = ZcborMessage::message_idle_m_c;
 constexpr auto COMPATIBLE     = personal_auth_r::personal_auth_compatible_m_c;
 constexpr auto SAE            = personal_auth_r::personal_auth_sae_m_c;
 constexpr auto SUCCESS_RESULT = result_body_r::result_body_success_result_m_c;
@@ -173,6 +174,13 @@ std::optional<std::size_t> encode_message(Error failure, std::span<std::uint8_t>
     return write_message(message, output);
 }
 
+/** Encode an Idle message. It carries no attempt ID. */
+std::optional<std::size_t> encode_message(Idle, std::span<std::uint8_t> output) {
+    ZcborMessage message{};
+    message.message_choice = choice::IDLE;
+    return write_message(message, output);
+}
+
 } // namespace
 
 std::optional<Request> decode_request(std::span<const std::uint8_t> input) {
@@ -229,6 +237,9 @@ std::optional<Reply> decode_reply(std::span<const std::uint8_t> input) {
             const auto& failure = message.error_m;
             return Error{failure.attempt_id_m, ErrorCode{failure.error_body_m.error_code_m}};
         }
+
+        case choice::IDLE:
+            return Idle{};
 
         default:
             return std::nullopt;
