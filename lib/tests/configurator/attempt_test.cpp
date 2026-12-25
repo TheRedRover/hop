@@ -165,12 +165,18 @@ class AttemptTest : public ::testing::Test {
   protected:
     /** Run the attempt against the fake device, with short limits. */
     AttemptOutcome run(std::stop_token stop = {}) {
-        const Connect connect = [this](int& error) -> std::unique_ptr<Transport> {
+        const Connect connect = [this](std::stop_token stop,
+                                       int& error) -> std::unique_ptr<Transport> {
             ++device.connects;
             if (device.connects > 1 && device.connects_refused > 0) {
                 --device.connects_refused;
                 error = -EHOSTDOWN;
                 return nullptr;
+            }
+
+            if (stop_in_connect) {
+                stopper.request_stop();
+                connect_saw_stop = stop.stop_requested();
             }
 
             if (unreachable) {
@@ -207,7 +213,9 @@ class AttemptTest : public ::testing::Test {
     const WifiCredentials CREDENTIALS{"hop-dev", "passphrase", PersonalSecurity::Wpa2Wpa3};
 
     FakeDevice device;
-    bool unreachable = false;            ///< Every connect fails.
+    bool unreachable      = false;       ///< Every connect fails.
+    bool stop_in_connect  = false;       ///< Request a stop from inside the connect.
+    bool connect_saw_stop = false;       ///< The connect's own token showed that stop.
     std::vector<AttemptStage> stages;    ///< Every stage the attempt reported.
     std::optional<AttemptStage> stop_at; ///< Request a stop when this stage begins.
     std::stop_source stopper;            ///< Used by stop_at.
@@ -367,6 +375,16 @@ TEST_F(AttemptTest, SendsNothingWhenStoppedFirst) {
     ASSERT_TRUE(std::holds_alternative<Unreachable>(outcome));
     EXPECT_EQ(std::get<Unreachable>(outcome).error, -ECANCELED);
     EXPECT_TRUE(device.requests.empty());
+}
+
+TEST_F(AttemptTest, LetsTheConnectSeeAStop) {
+    stop_in_connect = true;
+
+    const AttemptOutcome outcome = run(stopper.get_token());
+
+    EXPECT_TRUE(connect_saw_stop);
+    ASSERT_TRUE(std::holds_alternative<Unreachable>(outcome));
+    EXPECT_EQ(std::get<Unreachable>(outcome).error, -ECANCELED);
 }
 
 TEST_F(AttemptTest, StopsWhileTheDeviceJoins) {

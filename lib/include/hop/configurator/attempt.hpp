@@ -11,8 +11,11 @@
 
 namespace hop::configurator {
 
-/** Opens a new authenticated channel to the device, or returns nullptr and sets error. */
-using Connect = std::function<std::unique_ptr<Transport>(int& error)>;
+/**
+ * Opens a new authenticated channel to the device, or returns nullptr and sets error. Finding the
+ * device can take seconds, so it should give up soon after the stop token is triggered.
+ */
+using Connect = std::function<std::unique_ptr<Transport>(std::stop_token stop, int& error)>;
 
 /** Where a running attempt stands, so that the table can show it. */
 enum class AttemptStage {

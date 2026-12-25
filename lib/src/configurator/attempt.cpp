@@ -85,7 +85,7 @@ class AttemptRun {
         }
 
         int error      = 0;
-        auto transport = m_connect(error);
+        auto transport = m_connect(m_stop, error);
         if (!transport) {
             return error;
         }

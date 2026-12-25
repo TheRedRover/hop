@@ -70,7 +70,8 @@ class QueueTest : public ::testing::Test {
 
     /** Push a device whose connect runs hold() and then fails with the device's own error. */
     std::size_t push(std::size_t device) {
-        const Connect connect = [this, device](int& error) -> std::unique_ptr<Transport> {
+        const Connect connect = [this, device](std::stop_token,
+                                               int& error) -> std::unique_ptr<Transport> {
             hold();
             error = device_error(device);
             return nullptr;
