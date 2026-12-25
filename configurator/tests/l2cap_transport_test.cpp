@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <memory>
+#include <stop_token>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -84,6 +85,16 @@ TEST_F(L2capTransportTest, ReportsThatTheDeviceLeft) {
     std::array<std::uint8_t, 8> buffer{};
     EXPECT_EQ(transport->receive_packet(buffer, 1s), -ECONNRESET);
     EXPECT_EQ(transport->send_packet(buffer), -EPIPE);
+}
+
+TEST(L2capTransportCreate, GivesUpWhenStoppedBeforeConnecting) {
+    std::stop_source stop;
+    stop.request_stop();
+
+    int error = 0;
+    EXPECT_EQ(L2capTransport::create(hop::transport::ble::Address{}, 1s, stop.get_token(), error),
+              nullptr);
+    EXPECT_EQ(error, -ECANCELED);
 }
 
 } // namespace

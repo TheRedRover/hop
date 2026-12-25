@@ -1,5 +1,6 @@
 #include "l2cap_transport.hpp"
 #include "hop/transport/ble/kernel_abi.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <endian.h>
 #include <fcntl.h>
@@ -14,6 +15,11 @@ namespace kernel = hop::transport::ble::kernel;
 
 using hop::transport::ble::Address;
 using hop::transport::ble::Mtu;
+
+using namespace std::chrono_literals;
+
+// How often a connect that is still waiting checks for a stop.
+constexpr std::chrono::milliseconds STOP_CHECK_INTERVAL = 200ms;
 
 /** Wait until the socket is ready for the events. Return -ETIMEDOUT if it does not get there. */
 int wait_for(int fd, short events, std::chrono::milliseconds timeout) {
@@ -35,7 +41,12 @@ int wait_for(int fd, short events, std::chrono::milliseconds timeout) {
 
 std::unique_ptr<L2capTransport> L2capTransport::create(const Address& address,
                                                        std::chrono::milliseconds timeout,
-                                                       int& error) {
+                                                       const std::stop_token& stop, int& error) {
+    if (stop.stop_requested()) {
+        error = -ECANCELED;
+        return nullptr;
+    }
+
     const int fd =
         socket(AF_BLUETOOTH, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, kernel::BTPROTO_L2CAP);
     if (fd < 0) {
@@ -74,7 +85,19 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const Address& address,
         return nullptr;
     }
 
-    error = wait_for(fd, POLLOUT, timeout);
+    // Wait in short slices, so that a stop ends the wait soon.
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    do {
+        if (stop.stop_requested()) {
+            error = -ECANCELED;
+            return nullptr;
+        }
+
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        error = wait_for(fd, POLLOUT, std::clamp(remaining, 0ms, STOP_CHECK_INTERVAL));
+    } while (error == -ETIMEDOUT && std::chrono::steady_clock::now() < deadline);
+
     if (error < 0) {
         return nullptr;
     }

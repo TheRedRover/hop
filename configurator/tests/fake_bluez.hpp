@@ -16,7 +16,9 @@ namespace hop::configurator::fake {
 
 /** A device as the fake BlueZ lists it. */
 struct FakeBluezDevice {
-    std::string name;     ///< The advertised name.
+    std::string name;                               ///< The advertised name.
+    std::string address      = "B8:27:EB:D6:41:8F"; ///< The Bluetooth address.
+    std::string address_type = "public";            ///< Public, or random for a private address.
     bool in_range = true; ///< False leaves out RSSI, as for a device remembered from earlier.
 };
 

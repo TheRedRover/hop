@@ -2,8 +2,12 @@
 #define HOP_CONFIGURATOR_SRC_BLUEZ_SCANNER_HPP
 
 #include "hop/systemd/handle.hpp"
+#include "hop/transport/ble/address.hpp"
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <systemd/sd-bus.h>
@@ -60,6 +64,13 @@ class BluezScanner {
     BluezScanner(const BluezScanner&)            = delete;
     BluezScanner& operator=(const BluezScanner&) = delete;
 
+    /**
+     * Return the address of a device the scanner has reported, or nullopt for any other. It may
+     * be called from any thread, such as by attempts that open channels.
+     */
+    [[nodiscard]]
+    std::optional<hop::transport::ble::Address> address_of(const std::string& device_id) const;
+
   private:
     /** Keep the handlers until the scan begins. */
     explicit BluezScanner(ScanHandlers handlers) : m_handlers(std::move(handlers)) {}
@@ -68,6 +79,9 @@ class BluezScanner {
     [[nodiscard]]
     int begin(sd_bus* bus);
 
+    /** Keep the address of a device. Return true if the device is new. */
+    bool remember(const std::string& device_id, const hop::transport::ble::Address& address);
+
     /** Report new devices until stopped or until BlueZ fails, then stop discovery. */
     void scan(const std::stop_token& stop);
 
@@ -75,6 +89,8 @@ class BluezScanner {
     hop::systemd::Bus m_own_bus; // Set only when the scanner opened the system bus itself.
     sd_bus* m_bus = nullptr;
     std::string m_adapter;
+    mutable std::mutex m_mutex; // Guards the addresses, which other threads read.
+    std::map<std::string, hop::transport::ble::Address> m_addresses;
     std::jthread m_thread; // Last, so it stops before the members it uses go away.
 };
 

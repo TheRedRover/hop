@@ -16,6 +16,7 @@ using namespace std::chrono_literals;
 using hop::configurator::BluezScanner;
 using hop::configurator::ScanHandlers;
 using hop::configurator::fake::FakeBluez;
+using hop::transport::ble::parse_address;
 
 using Ids = std::vector<std::string>;
 
@@ -125,6 +126,25 @@ TEST_F(BluezScannerTest, IgnoresADeviceRememberedFromEarlier) {
 
     wait_for_more_lists();
     EXPECT_EQ(wait_for_found(1), Ids{"00000001"});
+}
+
+TEST_F(BluezScannerTest, IgnoresADeviceBehindARandomAddress) {
+    bluez.add_device({.name = "HOP-3F9A12C4", .address_type = "random"});
+    bluez.add_device({.name = "HOP-00000001"});
+    ASSERT_EQ(start_scanner(), 0);
+    ASSERT_EQ(wait_for_found(1).size(), 1U);
+
+    wait_for_more_lists();
+    EXPECT_EQ(wait_for_found(1), Ids{"00000001"});
+}
+
+TEST_F(BluezScannerTest, KnowsTheAddressOfAFoundDevice) {
+    bluez.add_device({.name = "HOP-3F9A12C4", .address = "B8:27:EB:D6:41:8F"});
+    ASSERT_EQ(start_scanner(), 0);
+    ASSERT_EQ(wait_for_found(1).size(), 1U);
+
+    EXPECT_EQ(scanner->address_of("3F9A12C4"), parse_address("B8:27:EB:D6:41:8F"));
+    EXPECT_FALSE(scanner->address_of("00000001").has_value());
 }
 
 TEST_F(BluezScannerTest, ReportsADeviceSwitchedOnLater) {

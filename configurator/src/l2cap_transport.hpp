@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <stop_token>
 
 namespace hop::configurator {
 
@@ -20,13 +21,15 @@ class L2capTransport final : public Transport {
      *
      * @param address The public Bluetooth address of the device.
      * @param timeout The longest wait for the device to accept.
-     * @param error Set to -ETIMEDOUT if the device does not answer in time, or to another
-     *              negative errno.
+     * @param stop Gives up soon after it is triggered.
+     * @param error Set to -ETIMEDOUT if the device does not answer in time, -ECANCELED if
+     *              stopped, or to another negative errno.
      * @return The transport, or nullptr if error is set.
      */
     [[nodiscard]]
     static std::unique_ptr<L2capTransport> create(const hop::transport::ble::Address& address,
-                                                  std::chrono::milliseconds timeout, int& error);
+                                                  std::chrono::milliseconds timeout,
+                                                  const std::stop_token& stop, int& error);
 
     /** Take a connected blocking packet socket. Tests pass one end of a socketpair. */
     L2capTransport(int fd, hop::transport::ble::Mtu mtu);

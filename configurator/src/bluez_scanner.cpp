@@ -7,7 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
-#include <set>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -16,6 +16,7 @@ namespace {
 
 using hop::systemd::BusError;
 using hop::systemd::BusMessage;
+using hop::transport::ble::Address;
 using hop::transport::ble::LOCAL_NAME_PREFIX;
 
 using namespace std::chrono_literals;
@@ -29,10 +30,16 @@ inline constexpr std::string_view OBJECT_MANAGER_INTERFACE = "org.freedesktop.DB
 // How often the scanner asks BlueZ for its devices.
 constexpr std::chrono::milliseconds POLL_INTERVAL = 500ms;
 
+/** A HOP device in range. */
+struct ScannedDevice {
+    std::string id;  ///< The ID in its advertised name.
+    Address address; ///< Its public address, which a channel connects to.
+};
+
 /** What one list of BlueZ objects holds for the scanner. */
 struct BluezObjects {
-    std::string adapter;                 ///< The first adapter, or empty if there is none.
-    std::vector<std::string> device_ids; ///< The IDs of the HOP devices in range.
+    std::string adapter;                ///< The first adapter, or empty if there is none.
+    std::vector<ScannedDevice> devices; ///< The HOP devices in range.
 };
 
 /**
@@ -49,34 +56,52 @@ std::string device_id_of(std::string_view name) {
 }
 
 /**
- * Read a device's properties, a{sv}, and return its ID if it is a HOP device in range. BlueZ
- * keeps devices it has seen before, but only one heard during this discovery has an RSSI.
+ * Read a device's properties, a{sv}, and keep the device if it is a HOP device in range.
+ *
+ * BlueZ keeps devices it has seen before, but only one heard during this discovery has an RSSI.
+ * hopd advertises from its public address, and the L2CAP transport connects to public addresses
+ * only, so a device behind a random address is left out too.
  */
-int read_device(sd_bus_message* properties, std::string& device_id) {
+int read_device(sd_bus_message* properties, std::optional<ScannedDevice>& device) {
     std::string name;
+    std::string address;
+    std::string address_type;
     bool in_range = false;
 
     const int result = hop::systemd::read_properties(
         properties, [&](std::string_view property, sd_bus_message* value) {
-            if (property == "RSSI") {
+            std::string* text = nullptr;
+            if (property == "Name") {
+                text = &name;
+            } else if (property == "Address") {
+                text = &address;
+            } else if (property == "AddressType") {
+                text = &address_type;
+            } else if (property == "RSSI") {
                 in_range = true;
             }
 
-            if (property != "Name") {
+            if (text == nullptr) {
                 return sd_bus_message_skip(value, "v");
             }
 
-            const char* text = nullptr;
-            const int read   = sd_bus_message_read(value, "v", "s", &text);
+            const char* read_text = nullptr;
+            const int read        = sd_bus_message_read(value, "v", "s", &read_text);
             if (read >= 0) {
-                name = text;
+                *text = read_text;
             }
 
             return read;
         });
 
-    if (result >= 0 && in_range) {
-        device_id = device_id_of(name);
+    if (result < 0 || !in_range || address_type != "public") {
+        return result;
+    }
+
+    std::string id                      = device_id_of(name);
+    const std::optional<Address> parsed = hop::transport::ble::parse_address(address);
+    if (!id.empty() && parsed.has_value()) {
+        device = ScannedDevice{std::move(id), *parsed};
     }
 
     return result;
@@ -98,10 +123,10 @@ int list_objects(sd_bus* bus, BluezObjects& objects) {
         reply.get(),
         [&objects](std::string_view path, std::string_view interface, sd_bus_message* properties) {
             if (interface == DEVICE_INTERFACE) {
-                std::string device_id;
-                const int read = read_device(properties, device_id);
-                if (read >= 0 && !device_id.empty()) {
-                    objects.device_ids.push_back(std::move(device_id));
+                std::optional<ScannedDevice> device;
+                const int read = read_device(properties, device);
+                if (read >= 0 && device.has_value()) {
+                    objects.devices.push_back(std::move(*device));
                 }
 
                 return read;
@@ -184,8 +209,22 @@ int BluezScanner::begin(sd_bus* bus) {
     return 0;
 }
 
+std::optional<Address> BluezScanner::address_of(const std::string& device_id) const {
+    const std::lock_guard lock(m_mutex);
+    const auto found = m_addresses.find(device_id);
+    if (found == m_addresses.end()) {
+        return std::nullopt;
+    }
+
+    return found->second;
+}
+
+bool BluezScanner::remember(const std::string& device_id, const Address& address) {
+    const std::lock_guard lock(m_mutex);
+    return m_addresses.emplace(device_id, address).second;
+}
+
 void BluezScanner::scan(const std::stop_token& stop) {
-    std::set<std::string> reported;
     int error = 0;
     while (!stop.stop_requested()) {
         BluezObjects objects;
@@ -194,10 +233,9 @@ void BluezScanner::scan(const std::stop_token& stop) {
             break;
         }
 
-        for (const std::string& id : objects.device_ids) {
-            const bool new_device = reported.insert(id).second;
-            if (new_device) {
-                m_handlers.on_found(id);
+        for (const ScannedDevice& device : objects.devices) {
+            if (remember(device.id, device.address)) {
+                m_handlers.on_found(device.id);
             }
         }
 

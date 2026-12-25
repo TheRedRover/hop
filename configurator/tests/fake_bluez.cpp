@@ -50,7 +50,7 @@ int close_object(sd_bus_message* reply) {
     return result;
 }
 
-/** Append a device with its name, an unrelated property, and RSSI if it is in range. */
+/** Append a device with its name, address, an unrelated property, and RSSI if in range. */
 int append_device(sd_bus_message* reply, std::size_t index, const FakeBluezDevice& device) {
     const std::string path = std::string(ADAPTER_PATH) + "/dev_" + std::to_string(index);
     int result             = open_object(reply, path, "org.bluez.Device1");
@@ -64,6 +64,15 @@ int append_device(sd_bus_message* reply, std::size_t index, const FakeBluezDevic
 
     if (result >= 0) {
         result = sd_bus_message_append(reply, "{sv}", "Name", "s", device.name.c_str());
+    }
+
+    if (result >= 0) {
+        result = sd_bus_message_append(reply, "{sv}", "Address", "s", device.address.c_str());
+    }
+
+    if (result >= 0) {
+        result =
+            sd_bus_message_append(reply, "{sv}", "AddressType", "s", device.address_type.c_str());
     }
 
     if (result >= 0 && device.in_range) {

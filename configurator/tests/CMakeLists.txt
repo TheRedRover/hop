@@ -1,4 +1,5 @@
 add_executable(hop_linux_configurator_tests
+    bluez_channel_opener_test.cpp
     bluez_scanner_test.cpp
     fake_bluez.cpp
     inventory_csv_test.cpp
