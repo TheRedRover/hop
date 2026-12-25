@@ -3,6 +3,7 @@
 add_library(hop_linux_configurator STATIC
     src/bluez_channel_opener.cpp
     src/bluez_scanner.cpp
+    src/device_table.cpp
     src/inventory_csv.cpp
     src/l2cap_transport.cpp
 )
