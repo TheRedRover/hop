@@ -1,5 +1,9 @@
 # The Linux configurator: what this client adds to hop_configurator. Another platform reuses
 # hop_configurator and brings its own transport and inventory import.
-add_library(hop_linux_configurator STATIC src/inventory_csv.cpp src/l2cap_transport.cpp)
+add_library(hop_linux_configurator STATIC
+    src/bluez_scanner.cpp
+    src/inventory_csv.cpp
+    src/l2cap_transport.cpp
+)
 target_include_directories(hop_linux_configurator PUBLIC src)
-target_link_libraries(hop_linux_configurator PUBLIC hop_configurator)
+target_link_libraries(hop_linux_configurator PUBLIC hop_configurator hop_systemd PRIVATE Threads::Threads)
