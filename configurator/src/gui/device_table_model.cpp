@@ -404,6 +404,12 @@ QVariant DeviceTableModel::data(const QModelIndex& index, int role) const {
         return problems.isEmpty() ? QVariant() : QVariant(problems);
     }
 
+    // A long status is cut short in its cell, so the tooltip shows all of it.
+    if (role == Qt::ToolTipRole && column == StatusColumn) {
+        const QString status = status_text(row);
+        return status.isEmpty() ? QVariant() : QVariant(status);
+    }
+
     if (role == ENABLED_ROLE && column == ActionColumn) {
         return row.action != RowAction::None;
     }
