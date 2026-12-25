@@ -57,7 +57,7 @@ QPushButton#primary {
     background: @accent; border-color: @accent; color: white; font-weight: 500; padding: 8px 18px;
 }
 QPushButton#primary:hover { background: @accent_dark; border-color: @accent_dark; }
-QPushButton#primary:disabled { background: @accent; border-color: @accent; color: white; }
+QPushButton#primary:disabled { background: @accent_faded; border-color: @accent_faded; color: white; }
 QPushButton#flat, QPushButton#network { background: transparent; border-color: transparent; }
 QPushButton#flat { color: @link; }
 QPushButton#flat:hover, QPushButton#network:hover { background: @hover; }
@@ -113,6 +113,7 @@ void apply(QApplication& application) {
     const std::pair<const char*, QRgb> tokens[] = {
         // Longer names first, so @accent does not replace the start of @accent_dark.
         {"@accent_dark", ACCENT_DARK},
+        {"@accent_faded", ACCENT_FADED},
         {"@accent", ACCENT},
         {"@background", BACKGROUND},
         {"@badge_text", BADGE_TEXT},

@@ -21,6 +21,7 @@ inline constexpr QRgb ICON          = 0x8C98A8; ///< Icons in front of text.
 inline constexpr QRgb HOVER         = 0xF0F4FA; ///< A plain button under the pointer.
 inline constexpr QRgb ACCENT        = 0x2864D9; ///< The main button and focused fields.
 inline constexpr QRgb ACCENT_DARK   = 0x2056BE; ///< The main button under the pointer.
+inline constexpr QRgb ACCENT_FADED  = 0xA9C1EE; ///< The main button when it does not work now.
 inline constexpr QRgb LINK          = 0x3265C9; ///< Buttons that look like links.
 inline constexpr QRgb SELECTION     = 0xEEF3FC; ///< Selected rows.
 inline constexpr QRgb FOUND         = 0x23AB73; ///< The dot of a device in range.
