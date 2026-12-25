@@ -1,5 +1,6 @@
 #include "wifi/profile_settings.hpp"
 #include "hop/detail/validation.hpp"
+#include "hop/systemd/managed_objects.hpp"
 #include <array>
 #include <string>
 #include <string_view>
@@ -123,41 +124,23 @@ int read_user_data(sd_bus_message* settings, bool& marked) {
 
 /** Look for the owner mark in the settings of the user group, a{sv}. */
 int read_user_group(sd_bus_message* settings, bool& marked) {
-    int result = sd_bus_message_enter_container(settings, 'a', "{sv}");
-    if (result < 0) {
-        return result;
-    }
+    return systemd::read_properties(
+        settings, [&marked](std::string_view key, sd_bus_message* value) {
+            if (key != USER_DATA_KEY) {
+                return sd_bus_message_skip(value, "v");
+            }
 
-    while ((result = sd_bus_message_enter_container(settings, 'e', "sv")) > 0) {
-        const char* key = nullptr;
-        result          = sd_bus_message_read(settings, "s", &key);
-        if (result >= 0 && key == USER_DATA_KEY) {
-            result = sd_bus_message_enter_container(settings, 'v', "a{ss}");
+            int result = sd_bus_message_enter_container(value, 'v', "a{ss}");
             if (result >= 0) {
-                result = read_user_data(settings, marked);
+                result = read_user_data(value, marked);
             }
 
             if (result >= 0) {
-                result = sd_bus_message_exit_container(settings);
+                result = sd_bus_message_exit_container(value);
             }
-        } else if (result >= 0) {
-            result = sd_bus_message_skip(settings, "v");
-        }
 
-        if (result >= 0) {
-            result = sd_bus_message_exit_container(settings);
-        }
-
-        if (result < 0) {
             return result;
-        }
-    }
-
-    if (result < 0) {
-        return result;
-    }
-
-    return sd_bus_message_exit_container(settings);
+        });
 }
 
 } // namespace

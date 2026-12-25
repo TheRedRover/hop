@@ -21,6 +21,7 @@ target_link_libraries(hop_log PRIVATE PkgConfig::Systemd)
 # RAII and callback helpers for sd-bus and sd-event, shared by hopd and the Linux configurator.
 add_library(hop_systemd STATIC
     src/systemd/bus_error.cpp
+    src/systemd/managed_objects.cpp
     src/systemd/object_paths.cpp
 )
 target_include_directories(hop_systemd PUBLIC include)

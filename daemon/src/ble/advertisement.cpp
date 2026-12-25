@@ -2,6 +2,7 @@
 #include "hop/log/log.hpp"
 #include "hop/systemd/bus_error.hpp"
 #include "hop/systemd/callback.hpp"
+#include "hop/systemd/managed_objects.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,60 +45,15 @@ int get_discoverable(sd_bus* /*bus*/, const char* /*path*/, const char* /*interf
  * @return 0, or a negative errno-style value for a malformed reply.
  */
 int find_adapter(sd_bus_message* reply, std::string& adapter) {
-    int result = sd_bus_message_enter_container(reply, 'a', "{oa{sa{sv}}}");
-    if (result < 0) {
-        return result;
-    }
-
-    // By object:
-    while ((result = sd_bus_message_enter_container(reply, 'e', "oa{sa{sv}}")) > 0) {
-        const char* path = nullptr;
-        result           = sd_bus_message_read(reply, "o", &path);
-        if (result >= 0) {
-            result = sd_bus_message_enter_container(reply, 'a', "{sa{sv}}");
-        }
-
-        if (result < 0) {
-            return result;
-        }
-
-        // By interface. The rest of the reply is not needed once the adapter is found.
-        while ((result = sd_bus_message_enter_container(reply, 'e', "sa{sv}")) > 0) {
-            const char* interface = nullptr;
-            result                = sd_bus_message_read(reply, "s", &interface);
-            if (result < 0) {
-                return result;
-            }
-
-            if (interface == ADVERTISING_MANAGER_INTERFACE) {
+    return systemd::read_managed_objects(
+        reply,
+        [&adapter](std::string_view path, std::string_view interface, sd_bus_message* properties) {
+            if (interface == ADVERTISING_MANAGER_INTERFACE && adapter.empty()) {
                 adapter = path;
-                return 0;
             }
 
-            result = sd_bus_message_skip(reply, "a{sv}");
-            if (result >= 0) {
-                result = sd_bus_message_exit_container(reply);
-            }
-
-            if (result < 0) {
-                return result;
-            }
-        }
-
-        if (result >= 0) {
-            result = sd_bus_message_exit_container(reply);
-        }
-
-        if (result >= 0) {
-            result = sd_bus_message_exit_container(reply);
-        }
-
-        if (result < 0) {
-            return result;
-        }
-    }
-
-    return result < 0 ? result : 0;
+            return sd_bus_message_skip(properties, "a{sv}");
+        });
 }
 
 } // namespace
