@@ -47,8 +47,15 @@ struct Unreachable {
     int error; ///< Why: -EPROTO for a wrong key, -ECANCELED if stopped, or the last link error.
 };
 
-/** How an attempt ended. */
-using AttemptOutcome = std::variant<Succeeded, Failed, Rejected, Unreachable>;
+/** The device has nothing to report, so it is free to configure. Only a status check ends so. */
+struct Free {};
+
+/** The device is joining a network for an attempt it accepted earlier. Only a status check ends
+ * so, because an attempt follows the join to its end. */
+struct InProgress {};
+
+/** How an attempt or a status check ended. */
+using AttemptOutcome = std::variant<Succeeded, Failed, Rejected, Unreachable, Free, InProgress>;
 
 /** How long an attempt keeps trying. */
 struct AttemptLimits {
@@ -85,6 +92,24 @@ using StageHandler = std::function<void(AttemptStage)>;
 AttemptOutcome run_attempt(const Connect& connect, const hop::wifi::WifiCredentials& credentials,
                            const StageHandler& on_stage, std::stop_token stop,
                            AttemptLimits limits = {});
+
+/**
+ * Ask the device what it is doing, without sending any network. A success it reports is
+ * acknowledged, as an attempt would, because the configurator now knows it and the device can
+ * close setup. A failure is reported whoever caused it, so the device can be started again.
+ *
+ * The call blocks, so the user interface runs it off its main thread.
+ *
+ * @param connect Opens each link to the device.
+ * @param on_stage Called as the check moves on. It never reports Configuring.
+ * @param stop Ends the check early, at the latest a fraction of a second after the request.
+ * @param limits How long to keep trying.
+ * @return Free, InProgress, Succeeded or Failed for what the device reported, or Rejected or
+ *         Unreachable as for an attempt.
+ */
+[[nodiscard]]
+AttemptOutcome check_status(const Connect& connect, const StageHandler& on_stage,
+                            std::stop_token stop, AttemptLimits limits = {});
 
 } // namespace hop::configurator
 

@@ -30,11 +30,20 @@ AttemptQueue::~AttemptQueue() {
 }
 
 std::size_t AttemptQueue::push(Connect connect, const hop::wifi::WifiCredentials& credentials) {
+    return enqueue(std::move(connect), credentials);
+}
+
+std::size_t AttemptQueue::push_check(Connect connect) {
+    return enqueue(std::move(connect), std::nullopt);
+}
+
+std::size_t AttemptQueue::enqueue(Connect connect,
+                                  std::optional<hop::wifi::WifiCredentials> credentials) {
     std::size_t number = 0;
     {
         const std::scoped_lock lock(m_mutex);
         number = m_next_number++;
-        m_waiting.push_back({number, std::move(connect), credentials});
+        m_waiting.push_back({number, std::move(connect), std::move(credentials)});
     }
 
     m_pushed.notify_one();
@@ -81,7 +90,9 @@ void AttemptQueue::work(std::stop_token stop) {
         };
 
         const AttemptOutcome outcome =
-            run_attempt(task->connect, task->credentials, on_stage, cancel, m_limits);
+            task->credentials.has_value()
+                ? run_attempt(task->connect, *task->credentials, on_stage, cancel, m_limits)
+                : check_status(task->connect, on_stage, cancel, m_limits);
         m_handlers.on_outcome(task->number, outcome);
     }
 }

@@ -147,6 +147,8 @@ QString outcome_text(const AttemptOutcome& outcome) {
             [](const Failed& failed) { return result_text(failed.code); },
             [](const Rejected& rejected) { return error_text(rejected.code); },
             [](const Unreachable& unreachable) { return unreachable_text(unreachable.error); },
+            [](const Free&) { return QStringLiteral("Not configured"); },
+            [](const InProgress&) { return QStringLiteral("Provisioning"); },
         },
         outcome);
 }

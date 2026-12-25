@@ -17,8 +17,11 @@ namespace {
 using namespace std::chrono_literals;
 using hop::configurator::AttemptOutcome;
 using hop::configurator::AttemptStage;
+using hop::configurator::check_status;
 using hop::configurator::Connect;
 using hop::configurator::Failed;
+using hop::configurator::Free;
+using hop::configurator::InProgress;
 using hop::configurator::Rejected;
 using hop::configurator::run_attempt;
 using hop::configurator::Succeeded;
@@ -165,8 +168,18 @@ class AttemptTest : public ::testing::Test {
   protected:
     /** Run the attempt against the fake device, with short limits. */
     AttemptOutcome run(std::stop_token stop = {}) {
-        const Connect connect = [this](std::stop_token stop,
-                                       int& error) -> std::unique_ptr<Transport> {
+        return run_attempt(make_connect(), CREDENTIALS, make_on_stage(), std::move(stop),
+                           {20ms, 2});
+    }
+
+    /** Check the status of the fake device, with short limits. */
+    AttemptOutcome check() {
+        return check_status(make_connect(), make_on_stage(), {}, {20ms, 2});
+    }
+
+    /** Return a connect to the fake device that follows the settings below. */
+    Connect make_connect() {
+        return [this](std::stop_token stop, int& error) -> std::unique_ptr<Transport> {
             ++device.connects;
             if (device.connects > 1 && device.connects_refused > 0) {
                 --device.connects_refused;
@@ -186,15 +199,16 @@ class AttemptTest : public ::testing::Test {
 
             return std::make_unique<FakeLink>(device);
         };
+    }
 
-        const auto on_stage = [this](AttemptStage stage) {
+    /** Return a stage handler that records the stages and may request a stop. */
+    hop::configurator::StageHandler make_on_stage() {
+        return [this](AttemptStage stage) {
             stages.push_back(stage);
             if (stage == stop_at) {
                 stopper.request_stop();
             }
         };
-
-        return run_attempt(connect, CREDENTIALS, on_stage, std::move(stop), {20ms, 2});
     }
 
     /** The Configure that the attempt sent with the ID it chose, or a failure if none. */
@@ -396,6 +410,54 @@ TEST_F(AttemptTest, StopsWhileTheDeviceJoins) {
     ASSERT_TRUE(std::holds_alternative<Unreachable>(outcome));
     EXPECT_EQ(std::get<Unreachable>(outcome).error, -ECANCELED);
     EXPECT_EQ(device.connects, 1);
+}
+
+TEST_F(AttemptTest, ChecksAFreeDeviceWithoutConfiguringIt) {
+    const AttemptOutcome outcome = check();
+
+    EXPECT_TRUE(std::holds_alternative<Free>(outcome));
+    EXPECT_EQ(device.requests, std::vector<Request>{GetStatus{}});
+    EXPECT_EQ(stages, std::vector{AttemptStage::Connecting});
+}
+
+TEST_F(AttemptTest, ChecksAJoinWithoutWaitingForIt) {
+    device.status = Progress{EARLIER, ProgressStage::Connecting};
+
+    const AttemptOutcome outcome = check();
+
+    EXPECT_TRUE(std::holds_alternative<InProgress>(outcome));
+    EXPECT_EQ(device.requests, std::vector<Request>{GetStatus{}});
+    EXPECT_EQ(stages, std::vector{AttemptStage::Connecting});
+}
+
+TEST_F(AttemptTest, ChecksAndAcknowledgesASuccess) {
+    device.status = Result{EARLIER, std::nullopt};
+
+    const AttemptOutcome outcome = check();
+
+    ASSERT_TRUE(std::holds_alternative<Succeeded>(outcome));
+    EXPECT_TRUE(std::get<Succeeded>(outcome).acknowledged);
+    EXPECT_EQ(device.requests, (std::vector<Request>{GetStatus{}, Acknowledge{EARLIER}}));
+}
+
+TEST_F(AttemptTest, ChecksAFailureFromAnEarlierRun) {
+    device.status = Result{EARLIER, ResultCode::NetworkNotFound};
+
+    const AttemptOutcome outcome = check();
+
+    ASSERT_TRUE(std::holds_alternative<Failed>(outcome));
+    EXPECT_EQ(std::get<Failed>(outcome).code, ResultCode::NetworkNotFound);
+    EXPECT_EQ(device.requests, std::vector<Request>{GetStatus{}});
+}
+
+TEST_F(AttemptTest, ChecksADeviceItCannotReach) {
+    unreachable = true;
+
+    const AttemptOutcome outcome = check();
+
+    ASSERT_TRUE(std::holds_alternative<Unreachable>(outcome));
+    EXPECT_EQ(std::get<Unreachable>(outcome).error, -EHOSTDOWN);
+    EXPECT_EQ(device.connects, 3);
 }
 
 } // namespace

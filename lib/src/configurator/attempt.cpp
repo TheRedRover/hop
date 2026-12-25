@@ -33,12 +33,13 @@ AttemptId random_attempt_id() {
     return distribution(source);
 }
 
-/** One run of an attempt. It keeps the current link to the device. */
+/** One run of an attempt, or of a status check if it has no request. It keeps the current link to
+ * the device. */
 class AttemptRun {
   public:
     /** Borrow everything for the length of the run. */
-    AttemptRun(const Connect& connect, const Configure& request, const StageHandler& on_stage,
-               std::stop_token stop, AttemptLimits limits)
+    AttemptRun(const Connect& connect, const std::optional<Configure>& request,
+               const StageHandler& on_stage, std::stop_token stop, AttemptLimits limits)
         : m_connect(connect), m_request(request), m_on_stage(on_stage), m_stop(std::move(stop)),
           m_limits(limits) {}
 
@@ -97,32 +98,31 @@ class AttemptRun {
     /** Process one reply: return the outcome if it ends the attempt, otherwise nullopt. Set error
      * if a request it calls for cannot be sent. */
     std::optional<AttemptOutcome> process_reply(const Reply& reply, int& error) {
-        // By reply type. A reply may be about an attempt from an earlier run, which matters only
-        // when it failed.
+        // By reply type. A reply may be about an attempt from an earlier run, which matters to an
+        // attempt only when it failed. A check ends with the first reply that says where the
+        // device stands.
         const Overloaded handle{
             [&](const Idle&) -> std::optional<AttemptOutcome> {
-                error = m_client->send(m_request);
+                if (!m_request.has_value()) {
+                    return Free{};
+                }
+
+                error = m_client->send(*m_request);
                 return std::nullopt;
             },
-            [this](const Accepted&) -> std::optional<AttemptOutcome> {
-                m_on_stage(AttemptStage::Configuring);
-                return std::nullopt;
-            },
-            [this](const Progress&) -> std::optional<AttemptOutcome> {
-                m_on_stage(AttemptStage::Configuring);
-                return std::nullopt;
-            },
+            [this](const Accepted&) { return follow_join(); },
+            [this](const Progress&) { return follow_join(); },
             [&](const Result& result) -> std::optional<AttemptOutcome> {
                 if (!result.error_code.has_value()) {
                     return acknowledge(result.attempt_id);
                 }
 
-                if (result.attempt_id == m_request.attempt_id) {
+                if (!m_request.has_value() || result.attempt_id == m_request->attempt_id) {
                     return Failed{*result.error_code};
                 }
 
                 // An earlier attempt failed, so the device is free for this one.
-                error = m_client->send(m_request);
+                error = m_client->send(*m_request);
                 return std::nullopt;
             },
             [](const Error& rejection) -> std::optional<AttemptOutcome> {
@@ -131,6 +131,16 @@ class AttemptRun {
         };
 
         return std::visit(handle, reply);
+    }
+
+    /** Wait for a join to end, or end a check, which does not wait. */
+    std::optional<AttemptOutcome> follow_join() {
+        if (!m_request.has_value()) {
+            return InProgress{};
+        }
+
+        m_on_stage(AttemptStage::Configuring);
+        return std::nullopt;
     }
 
     /** Wait for the next reply, looking at the stop request now and then. */
@@ -164,7 +174,7 @@ class AttemptRun {
     }
 
     const Connect& m_connect;
-    const Configure& m_request;
+    const std::optional<Configure>& m_request; // None for a status check.
     const StageHandler& m_on_stage;
     std::stop_token m_stop;
     AttemptLimits m_limits;
@@ -176,8 +186,14 @@ class AttemptRun {
 AttemptOutcome run_attempt(const Connect& connect, const hop::wifi::WifiCredentials& credentials,
                            const StageHandler& on_stage, std::stop_token stop,
                            AttemptLimits limits) {
-    const Configure request{random_attempt_id(), credentials};
+    const std::optional<Configure> request = Configure{random_attempt_id(), credentials};
     return AttemptRun(connect, request, on_stage, std::move(stop), limits).run();
+}
+
+AttemptOutcome check_status(const Connect& connect, const StageHandler& on_stage,
+                            std::stop_token stop, AttemptLimits limits) {
+    const std::optional<Configure> no_request;
+    return AttemptRun(connect, no_request, on_stage, std::move(stop), limits).run();
 }
 
 } // namespace hop::configurator

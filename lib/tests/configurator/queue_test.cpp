@@ -1,4 +1,5 @@
 #include "hop/configurator/queue.hpp"
+#include "hop/provisioning/message_codec.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -18,6 +19,7 @@ using hop::configurator::AttemptOutcome;
 using hop::configurator::AttemptQueue;
 using hop::configurator::AttemptStage;
 using hop::configurator::Connect;
+using hop::configurator::Free;
 using hop::configurator::QueueHandlers;
 using hop::configurator::Transport;
 using hop::configurator::Unreachable;
@@ -34,6 +36,42 @@ constexpr auto PATIENCE = 2s;
 int device_error(std::size_t device) {
     return -100 - static_cast<int>(device);
 }
+
+/** A link to a device that answers every request with Idle, as a free device does. */
+class IdleLink final : public Transport {
+  public:
+    /** Answer the request. */
+    int send_packet(std::span<const std::uint8_t> /*packet*/) override {
+        ++m_answers;
+        return 0;
+    }
+
+    /** Allow any request in one packet. */
+    [[nodiscard]]
+    std::size_t max_packet_size() const override {
+        return hop::provisioning::MAX_REQUEST_SIZE;
+    }
+
+    /** Allow any reply in one packet. */
+    [[nodiscard]]
+    std::size_t max_receive_size() const override {
+        return hop::provisioning::MAX_REPLY_SIZE;
+    }
+
+    /** Hand out an Idle for each request so far, or time out at once. */
+    int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds) override {
+        if (m_answers == 0) {
+            return -ETIMEDOUT;
+        }
+
+        --m_answers;
+        return static_cast<int>(
+            hop::provisioning::encode(hop::provisioning::Idle{}, buffer).value());
+    }
+
+  private:
+    int m_answers = 0;
+};
 
 class QueueTest : public ::testing::Test {
   protected:
@@ -157,6 +195,21 @@ TEST_F(QueueTest, ReportsEveryAttemptUnderItsNumber) {
         EXPECT_EQ(unreachable_error(device), device_error(device));
         EXPECT_EQ(stages[device], std::vector{AttemptStage::Connecting});
     }
+}
+
+TEST_F(QueueTest, NumbersChecksAlongWithAttempts) {
+    start(1);
+    const Connect connect = [](std::stop_token, int&) -> std::unique_ptr<Transport> {
+        return std::make_unique<IdleLink>();
+    };
+
+    EXPECT_EQ(push(0), 0U);
+    EXPECT_EQ(queue->push_check(connect), 1U);
+    wait_for_outcomes(2);
+
+    EXPECT_EQ(unreachable_error(0), device_error(0));
+    ASSERT_TRUE(outcomes.contains(1));
+    EXPECT_TRUE(std::holds_alternative<Free>(outcomes.at(1)));
 }
 
 TEST_F(QueueTest, RunsAttemptsInParallel) {
