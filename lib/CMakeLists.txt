@@ -24,7 +24,8 @@ add_library(hop_configurator STATIC
     src/configurator/attempt.cpp
     src/configurator/client.cpp
     src/configurator/inventory.cpp
+    src/configurator/queue.cpp
     src/configurator/tls_transport.cpp
 )
 target_include_directories(hop_configurator PUBLIC include)
-target_link_libraries(hop_configurator PUBLIC hop)
+target_link_libraries(hop_configurator PUBLIC hop PRIVATE Threads::Threads)

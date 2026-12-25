@@ -28,6 +28,7 @@ add_executable(hop_configurator_tests
     configurator/attempt_test.cpp
     configurator/client_test.cpp
     configurator/inventory_test.cpp
+    configurator/queue_test.cpp
     configurator/tls_transport_test.cpp
 )
 target_link_libraries(hop_configurator_tests PRIVATE hop_configurator GTest::gtest_main)
