@@ -36,7 +36,8 @@ TEST(PreSharedKey, ParsesNothingFromOtherText) {
 
 /** Read the key from the first line of a file, with or without a line ending. */
 TEST(PreSharedKey, ReadsTheFirstLineOfAFile) {
-    const auto path = std::filesystem::path(testing::TempDir()) / "psk";
+    // Each test has its own file, because ctest may run them at the same time.
+    const auto path = std::filesystem::path(testing::TempDir()) / "psk-first-line";
     const std::string hex(COUNTING_HEX);
 
     for (const std::string& content : {hex, hex + "\n", hex + "\r\n", hex + "\nmore\n"}) {
@@ -53,7 +54,7 @@ TEST(PreSharedKey, ReadsTheFirstLineOfAFile) {
 
 /** Tell a missing file from a file that holds no key. */
 TEST(PreSharedKey, ReportsWhyAFileHoldsNoKey) {
-    const auto path = std::filesystem::path(testing::TempDir()) / "psk";
+    const auto path = std::filesystem::path(testing::TempDir()) / "psk-no-key";
     int error       = 0;
 
     std::filesystem::remove(path);
