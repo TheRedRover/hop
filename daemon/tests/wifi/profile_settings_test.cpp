@@ -1,5 +1,5 @@
 #include "wifi/profile_settings.hpp"
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include <gtest/gtest.h>
 #include <map>
 #include <string>
@@ -8,10 +8,10 @@
 
 namespace {
 
-using hop::daemon::systemd::BusMessage;
-using hop::daemon::systemd::Handle;
 using hop::daemon::wifi::append_profile_settings;
 using hop::daemon::wifi::read_owner_mark;
+using hop::systemd::BusMessage;
+using hop::systemd::Handle;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
 

@@ -1,6 +1,6 @@
-#include "systemd/object_paths.hpp"
+#include "hop/systemd/object_paths.hpp"
 
-namespace hop::daemon::systemd {
+namespace hop::systemd {
 
 int read_object_paths(sd_bus_message* message, std::vector<std::string>& paths) {
     int result = sd_bus_message_enter_container(message, 'a', "o");
@@ -22,4 +22,4 @@ int read_object_paths(sd_bus_message* message, std::vector<std::string>& paths) 
     return result < 0 ? result : 0;
 }
 
-} // namespace hop::daemon::systemd
+} // namespace hop::systemd

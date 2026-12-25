@@ -1,7 +1,7 @@
 #ifndef HOP_DAEMON_TESTS_WIFI_FAKE_NETWORK_MANAGER_HPP
 #define HOP_DAEMON_TESTS_WIFI_FAKE_NETWORK_MANAGER_HPP
 
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstdint>

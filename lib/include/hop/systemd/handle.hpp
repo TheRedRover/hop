@@ -1,12 +1,12 @@
-#ifndef HOP_DAEMON_SRC_SYSTEMD_HANDLE_HPP
-#define HOP_DAEMON_SRC_SYSTEMD_HANDLE_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_SYSTEMD_HANDLE_HPP
+#define HOP_LIB_INCLUDE_HOP_SYSTEMD_HANDLE_HPP
 
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
 #include <type_traits>
 #include <utility>
 
-namespace hop::daemon::systemd {
+namespace hop::systemd {
 
 /**
  * Owns one reference to a libsystemd object and releases it before reuse or destruction.
@@ -76,6 +76,6 @@ using BusSlot = Handle<sd_bus_slot*, sd_bus_slot_unref>;
 /** A D-Bus method call or reply. Releasing the last reference wipes a message marked sensitive. */
 using BusMessage = Handle<sd_bus_message*, sd_bus_message_unref>;
 
-} // namespace hop::daemon::systemd
+} // namespace hop::systemd
 
-#endif // HOP_DAEMON_SRC_SYSTEMD_HANDLE_HPP
+#endif // HOP_LIB_INCLUDE_HOP_SYSTEMD_HANDLE_HPP

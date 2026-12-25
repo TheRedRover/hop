@@ -1,7 +1,7 @@
 #ifndef HOP_DAEMON_SRC_WIFI_NETWORK_MANAGER_HPP
 #define HOP_DAEMON_SRC_WIFI_NETWORK_MANAGER_HPP
 
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include "wifi/wifi_connector.hpp"
 #include <chrono>
 #include <memory>

@@ -9,13 +9,16 @@ add_executable(hop_lib_tests
     security/pre_shared_key_test.cpp
     security/tls_session_test.cpp
     security/wipe_test.cpp
+    systemd/bus_error_test.cpp
+    systemd/handle_test.cpp
     transport/ble/address_test.cpp
     transport/ble/kernel_abi_test.cpp
     transport/ble/l2cap_test.cpp
     transport/ble/local_name_test.cpp
     wifi/credentials_test.cpp
 )
-target_link_libraries(hop_lib_tests PRIVATE hop hop_log OpenSSL::SSL OpenSSL::Crypto GTest::gtest_main)
+target_link_libraries(hop_lib_tests PRIVATE hop hop_log hop_systemd OpenSSL::SSL OpenSSL::Crypto
+                                            GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
 

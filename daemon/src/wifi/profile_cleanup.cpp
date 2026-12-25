@@ -1,8 +1,8 @@
 #include "wifi/profile_cleanup.hpp"
 #include "hop/log/log.hpp"
-#include "systemd/bus_error.hpp"
-#include "systemd/handle.hpp"
-#include "systemd/object_paths.hpp"
+#include "hop/systemd/bus_error.hpp"
+#include "hop/systemd/handle.hpp"
+#include "hop/systemd/object_paths.hpp"
 #include "wifi/profile_settings.hpp"
 #include <cstdint>
 #include <nm-dbus-interface.h>

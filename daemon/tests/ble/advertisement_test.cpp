@@ -1,6 +1,6 @@
 #include "ble/advertisement.hpp"
-#include "systemd/callback.hpp"
-#include "systemd/handle.hpp"
+#include "hop/systemd/callback.hpp"
+#include "hop/systemd/handle.hpp"
 #include <functional>
 #include <gtest/gtest.h>
 #include <memory>
@@ -15,12 +15,12 @@
 namespace {
 
 using hop::daemon::ble::Advertisement;
-using hop::daemon::systemd::bus_handler;
-using hop::daemon::systemd::BusMessage;
-using hop::daemon::systemd::BusSlot;
-using hop::daemon::systemd::EventLoop;
-using hop::daemon::systemd::Handle;
-using hop::daemon::systemd::method_handler;
+using hop::systemd::bus_handler;
+using hop::systemd::BusMessage;
+using hop::systemd::BusSlot;
+using hop::systemd::EventLoop;
+using hop::systemd::Handle;
+using hop::systemd::method_handler;
 
 constexpr std::string_view LOCAL_NAME          = "HOP-A7F3B291";
 constexpr std::string_view OBJECT_PATH         = "/hop/advertisement";

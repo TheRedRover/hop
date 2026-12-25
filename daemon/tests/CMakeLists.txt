@@ -5,8 +5,6 @@ add_executable(hop_daemon_tests
     provisioning/completion_flag_test.cpp
     provisioning/controller_test.cpp
     provisioning/state_machine_test.cpp
-    systemd/bus_error_test.cpp
-    systemd/handle_test.cpp
     wifi/device_lookup_test.cpp
     wifi/failure_reason_test.cpp
     wifi/fake_network_manager.cpp

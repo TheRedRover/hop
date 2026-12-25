@@ -18,6 +18,14 @@ add_library(hop_log STATIC src/log/log.cpp)
 target_include_directories(hop_log PUBLIC include)
 target_link_libraries(hop_log PRIVATE PkgConfig::Systemd)
 
+# RAII and callback helpers for sd-bus and sd-event, shared by hopd and the Linux configurator.
+add_library(hop_systemd STATIC
+    src/systemd/bus_error.cpp
+    src/systemd/object_paths.cpp
+)
+target_include_directories(hop_systemd PUBLIC include)
+target_link_libraries(hop_systemd PUBLIC PkgConfig::Systemd PRIVATE hop_log)
+
 # The configurator's portable core talks to one device over any transport. hopd does not link it,
 # and another platform reuses it with its own transport.
 add_library(hop_configurator STATIC

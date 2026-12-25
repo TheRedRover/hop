@@ -3,8 +3,8 @@
 
 #include "ble/connection.hpp"
 #include "hop/security/tls_session.hpp"
+#include "hop/systemd/handle.hpp"
 #include "provisioning/request_handler.hpp"
-#include "systemd/handle.hpp"
 #include <memory>
 #include <systemd/sd-event.h>
 

@@ -1,10 +1,10 @@
-#include "systemd/bus_error.hpp"
+#include "hop/systemd/bus_error.hpp"
 #include <gtest/gtest.h>
 
 namespace {
 
-using hop::daemon::systemd::BusError;
-using hop::daemon::systemd::error_text;
+using hop::systemd::BusError;
+using hop::systemd::error_text;
 
 TEST(BusError, StartsUnset) {
     BusError error;

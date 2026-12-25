@@ -1,7 +1,7 @@
 #ifndef HOP_DAEMON_SRC_BLE_SOCKET_WATCH_HPP
 #define HOP_DAEMON_SRC_BLE_SOCKET_WATCH_HPP
 
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include <systemd/sd-event.h>
 
 namespace hop::daemon::ble {

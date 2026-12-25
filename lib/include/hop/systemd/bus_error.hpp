@@ -1,10 +1,10 @@
-#ifndef HOP_DAEMON_SRC_SYSTEMD_BUS_ERROR_HPP
-#define HOP_DAEMON_SRC_SYSTEMD_BUS_ERROR_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_SYSTEMD_BUS_ERROR_HPP
+#define HOP_LIB_INCLUDE_HOP_SYSTEMD_BUS_ERROR_HPP
 
 #include <string_view>
 #include <systemd/sd-bus.h>
 
-namespace hop::daemon::systemd {
+namespace hop::systemd {
 
 /**
  * Owns the error that a blocking sd-bus call fills in and frees it on scope exit.
@@ -39,6 +39,6 @@ std::string_view error_text(const sd_bus_error* error);
 /** Log a failed D-Bus call: the operation, then error_text(). */
 void log_bus_error(std::string_view operation, const sd_bus_error* error);
 
-} // namespace hop::daemon::systemd
+} // namespace hop::systemd
 
-#endif // HOP_DAEMON_SRC_SYSTEMD_BUS_ERROR_HPP
+#endif // HOP_LIB_INCLUDE_HOP_SYSTEMD_BUS_ERROR_HPP

@@ -1,7 +1,7 @@
 #include "ble/advertisement.hpp"
 #include "hop/log/log.hpp"
-#include "systemd/bus_error.hpp"
-#include "systemd/callback.hpp"
+#include "hop/systemd/bus_error.hpp"
+#include "hop/systemd/callback.hpp"
 #include <string>
 #include <string_view>
 #include <utility>

@@ -4,7 +4,7 @@
 #include "hop/log/log.hpp"
 #include "hop/provisioning/message_codec.hpp"
 #include "hop/security/wipe.hpp"
-#include "systemd/callback.hpp"
+#include "hop/systemd/callback.hpp"
 #include <array>
 #include <cerrno>
 #include <ctime>

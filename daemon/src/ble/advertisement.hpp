@@ -1,7 +1,7 @@
 #ifndef HOP_DAEMON_SRC_BLE_ADVERTISEMENT_HPP
 #define HOP_DAEMON_SRC_BLE_ADVERTISEMENT_HPP
 
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include <functional>
 #include <memory>
 #include <string>

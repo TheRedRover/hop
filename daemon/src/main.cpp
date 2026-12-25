@@ -4,11 +4,11 @@
 #include "hop/log/log.hpp"
 #include "hop/security/pre_shared_key.hpp"
 #include "hop/security/tls_session.hpp"
+#include "hop/systemd/handle.hpp"
 #include "hop/transport/ble/local_name.hpp"
 #include "provisioning/completion_flag.hpp"
 #include "provisioning/controller.hpp"
 #include "provisioning/service.hpp"
-#include "systemd/handle.hpp"
 #include "wifi/network_manager.hpp"
 #include "wifi/profile_cleanup.hpp"
 #include <cstdlib>
@@ -123,8 +123,8 @@ int main() {
     }
 
     // Declared before everything that uses them, so they are released last.
-    hop::daemon::systemd::EventLoop event_loop;
-    hop::daemon::systemd::Bus system_bus;
+    hop::systemd::EventLoop event_loop;
+    hop::systemd::Bus system_bus;
 
     error = sd_event_new(event_loop.reset_and_get_address());
     if (error < 0) {

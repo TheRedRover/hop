@@ -1,11 +1,11 @@
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include <gtest/gtest.h>
 
 namespace {
 
-using hop::daemon::systemd::EventLoop;
-using hop::daemon::systemd::EventSource;
-using hop::daemon::systemd::Handle;
+using hop::systemd::EventLoop;
+using hop::systemd::EventSource;
+using hop::systemd::Handle;
 
 // What the fake release function has seen.
 int release_count    = 0;

@@ -1,11 +1,11 @@
-#ifndef HOP_DAEMON_SRC_SYSTEMD_OBJECT_PATHS_HPP
-#define HOP_DAEMON_SRC_SYSTEMD_OBJECT_PATHS_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_SYSTEMD_OBJECT_PATHS_HPP
+#define HOP_LIB_INCLUDE_HOP_SYSTEMD_OBJECT_PATHS_HPP
 
 #include <string>
 #include <systemd/sd-bus.h>
 #include <vector>
 
-namespace hop::daemon::systemd {
+namespace hop::systemd {
 
 /**
  * Read an array of object paths, ao, such as a list that NetworkManager returns.
@@ -17,6 +17,6 @@ namespace hop::daemon::systemd {
 [[nodiscard]]
 int read_object_paths(sd_bus_message* message, std::vector<std::string>& paths);
 
-} // namespace hop::daemon::systemd
+} // namespace hop::systemd
 
-#endif // HOP_DAEMON_SRC_SYSTEMD_OBJECT_PATHS_HPP
+#endif // HOP_LIB_INCLUDE_HOP_SYSTEMD_OBJECT_PATHS_HPP

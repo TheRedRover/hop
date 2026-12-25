@@ -11,12 +11,12 @@
 namespace {
 
 using namespace std::chrono_literals;
-using hop::daemon::systemd::EventLoop;
 using hop::daemon::wifi::NetworkManager;
 using hop::daemon::wifi::Timeouts;
 using hop::daemon::wifi::fake::FakeNetworkManager;
 using hop::daemon::wifi::fake::StateChange;
 using hop::provisioning::ResultCode;
+using hop::systemd::EventLoop;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
 

@@ -1,5 +1,5 @@
-#ifndef HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP
-#define HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP
+#ifndef HOP_LIB_INCLUDE_HOP_SYSTEMD_CALLBACK_HPP
+#define HOP_LIB_INCLUDE_HOP_SYSTEMD_CALLBACK_HPP
 
 #include <cstdint>
 #include <systemd/sd-bus.h>
@@ -13,7 +13,7 @@
  * The template casts userdata back to the method's class and calls the method. A method with
  * the wrong signature does not compile.
  */
-namespace hop::daemon::systemd {
+namespace hop::systemd {
 namespace detail {
 
 /**
@@ -75,6 +75,6 @@ int property_getter(sd_bus* /*bus*/, const char* /*path*/, const char* /*interfa
     return (static_cast<detail::Object<Method>*>(userdata)->*Method)(reply);
 }
 
-} // namespace hop::daemon::systemd
+} // namespace hop::systemd
 
-#endif // HOP_DAEMON_SRC_SYSTEMD_CALLBACK_HPP
+#endif // HOP_LIB_INCLUDE_HOP_SYSTEMD_CALLBACK_HPP

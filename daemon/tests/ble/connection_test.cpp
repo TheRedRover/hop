@@ -1,6 +1,6 @@
 #include "ble/connection.hpp"
 #include "hop/provisioning/message_codec.hpp"
-#include "systemd/handle.hpp"
+#include "hop/systemd/handle.hpp"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -235,7 +235,7 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         }
     }
 
-    hop::daemon::systemd::EventLoop m_event;
+    hop::systemd::EventLoop m_event;
     int m_peer = -1;
 };
 
