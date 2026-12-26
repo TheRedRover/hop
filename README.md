@@ -378,3 +378,7 @@ ctest --test-dir build
 git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run --Werror
 clang-tidy -p build <file>...
 ```
+
+## License
+
+HOP is available under the [MIT License](LICENSE).
