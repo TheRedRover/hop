@@ -64,6 +64,12 @@ struct AttemptLimits {
 
     /** Lost links to recover from before the attempt gives up. */
     int reconnects = 3;
+
+    /**
+     * The longest wait for the device to hang up after an Acknowledge, which gets no reply.
+     * Closing the link first could drop the Acknowledge on its way. hopd hangs up at once.
+     */
+    std::chrono::milliseconds hangup = std::chrono::seconds(2);
 };
 
 /** Receives the stage of the attempt each time it changes. */

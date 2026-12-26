@@ -58,9 +58,11 @@ struct FakeDevice {
     int configures_lost          = 0;    ///< This many Configures never arrive, and the link drops.
     int links_lost_while_joining = 0;    ///< This many links drop while the device joins.
     int connects_refused         = 0;    ///< This many connects after the first one fail.
+    bool hangs_up                = true; ///< Whether it closes the link after an Acknowledge.
 
-    std::vector<Request> requests; ///< Every request, in order.
-    int connects = 0;              ///< Every connect, refused ones included.
+    std::vector<Request> requests;   ///< Every request, in order.
+    int connects                = 0; ///< Every connect, refused ones included.
+    int waits_after_acknowledge = 0; ///< Every receive after an Acknowledge.
 };
 
 /** One link to the fake device. It answers each request at once. */
@@ -78,6 +80,9 @@ class FakeLink final : public Transport {
             answer_configure(*configure);
         } else if (std::holds_alternative<GetStatus>(*request)) {
             answer_get_status();
+        } else if (std::holds_alternative<Acknowledge>(*request)) {
+            m_acknowledged = true;
+            m_lost         = m_device.hangs_up;
         }
 
         return 0;
@@ -97,6 +102,10 @@ class FakeLink final : public Transport {
 
     /** Hand out the next answer, report a lost link, or time out at once. */
     int receive_packet(std::span<std::uint8_t> buffer, std::chrono::milliseconds) override {
+        if (m_acknowledged) {
+            ++m_device.waits_after_acknowledge;
+        }
+
         if (m_incoming.empty()) {
             return m_lost ? -ECONNRESET : -ETIMEDOUT;
         }
@@ -161,20 +170,20 @@ class FakeLink final : public Transport {
 
     FakeDevice& m_device;
     std::deque<Packet> m_incoming;
-    bool m_lost = false;
+    bool m_lost         = false;
+    bool m_acknowledged = false;
 };
 
 class AttemptTest : public ::testing::Test {
   protected:
     /** Run the attempt against the fake device, with short limits. */
     AttemptOutcome run(std::stop_token stop = {}) {
-        return run_attempt(make_connect(), CREDENTIALS, make_on_stage(), std::move(stop),
-                           {20ms, 2});
+        return run_attempt(make_connect(), CREDENTIALS, make_on_stage(), std::move(stop), LIMITS);
     }
 
     /** Check the status of the fake device, with short limits. */
     AttemptOutcome check() {
-        return check_status(make_connect(), make_on_stage(), {}, {20ms, 2});
+        return check_status(make_connect(), make_on_stage(), {}, LIMITS);
     }
 
     /** Return a connect to the fake device that follows the settings below. */
@@ -225,6 +234,7 @@ class AttemptTest : public ::testing::Test {
     }
 
     const WifiCredentials CREDENTIALS{"hop-dev", "passphrase", PersonalSecurity::Wpa2Wpa3};
+    const hop::configurator::AttemptLimits LIMITS{20ms, 2, 20ms};
 
     FakeDevice device;
     bool unreachable      = false;       ///< Every connect fails.
@@ -244,6 +254,23 @@ TEST_F(AttemptTest, ConfiguresAFreeDeviceAndAcknowledges) {
     EXPECT_EQ(device.requests,
               (std::vector<Request>{GetStatus{}, sent, Acknowledge{sent.attempt_id}}));
     EXPECT_EQ(stages, (std::vector{AttemptStage::Connecting, AttemptStage::Configuring}));
+}
+
+TEST_F(AttemptTest, WaitsForTheDeviceToHangUpAfterAcknowledging) {
+    const AttemptOutcome outcome = run();
+
+    EXPECT_TRUE(std::holds_alternative<Succeeded>(outcome));
+    EXPECT_EQ(device.waits_after_acknowledge, 1);
+}
+
+TEST_F(AttemptTest, StopsWaitingForAHangUpAtTheLimit) {
+    device.hangs_up = false;
+
+    const AttemptOutcome outcome = run();
+
+    ASSERT_TRUE(std::holds_alternative<Succeeded>(outcome));
+    EXPECT_TRUE(std::get<Succeeded>(outcome).acknowledged);
+    EXPECT_GT(device.waits_after_acknowledge, 1);
 }
 
 TEST_F(AttemptTest, SendsTheCredentialsUnderANewRandomId) {

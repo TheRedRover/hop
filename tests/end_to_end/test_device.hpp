@@ -54,7 +54,7 @@ class TestDevice final : private hop::daemon::provisioning::Service {
     bool wait_for_setup_complete(std::chrono::milliseconds timeout);
 
   private:
-    /** Record a successful end of setup. */
+    /** Record a successful end of setup and stop the loop, which closes the link as hopd does. */
     void complete_setup() override;
 
     /** Record a failed end of setup. Tests that reach it fail on their outcome. */

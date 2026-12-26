@@ -56,7 +56,8 @@ class AttemptRun {
 
             // One reply at a time until the outcome, or until the link is lost.
             while (error == 0) {
-                const std::optional<Reply> reply = receive(error);
+                const std::optional<Reply> reply =
+                    receive_until(std::chrono::steady_clock::now() + m_limits.reply, error);
                 if (!reply.has_value()) {
                     break;
                 }
@@ -143,10 +144,8 @@ class AttemptRun {
         return std::nullopt;
     }
 
-    /** Wait for the next reply, looking at the stop request now and then. */
-    std::optional<Reply> receive(int& error) {
-        const auto deadline = std::chrono::steady_clock::now() + m_limits.reply;
-
+    /** Wait for the next reply until the deadline, looking at the stop request now and then. */
+    std::optional<Reply> receive_until(std::chrono::steady_clock::time_point deadline, int& error) {
         while (true) {
             if (m_stop.stop_requested()) {
                 error = -ECANCELED;
@@ -168,9 +167,21 @@ class AttemptRun {
         }
     }
 
-    /** Tell the device that its success arrived, so that it closes setup. hopd sends no reply. */
+    /** Tell the device that its success arrived, so that it closes setup, and give it time to
+     * hang up. */
     Succeeded acknowledge(AttemptId id) {
-        return Succeeded{m_client->send(Acknowledge{id}) == 0};
+        if (m_client->send(Acknowledge{id}) != 0) {
+            return Succeeded{false};
+        }
+
+        // Anything the device still sends is of no interest. The wait ends when it hangs up, at
+        // the deadline or on a stop.
+        const auto deadline = std::chrono::steady_clock::now() + m_limits.hangup;
+        int error           = 0;
+        while (receive_until(deadline, error).has_value()) {
+        }
+
+        return Succeeded{true};
     }
 
     const Connect& m_connect;

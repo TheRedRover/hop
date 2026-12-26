@@ -87,6 +87,9 @@ void TestDevice::complete_setup() {
     }
 
     m_completed.notify_all();
+
+    // hopd exits here, which closes the link, and the configurator waits for that.
+    sd_event_exit(m_loop, 0);
 }
 
 void TestDevice::run(std::promise<int>& ready) {
