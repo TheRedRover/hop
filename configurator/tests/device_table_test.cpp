@@ -269,17 +269,38 @@ TEST(DeviceTable, KeepsAnUnlistedDeviceThatGoesWithoutAStartButton) {
     EXPECT_EQ(table.rows().at(1).action, RowAction::Start);
 }
 
-TEST(DeviceTable, KeepsAGoneDeviceWithoutAKeyWhenItsRowIsRemoved) {
+TEST(DeviceTable, ForgetsAGoneDeviceWhenItsRowIsRemoved) {
     DeviceTable table;
     table.set_nearby({"00000002"});
     EXPECT_TRUE(table.type_key(0, KEY_A));
     table.set_nearby({});
 
     EXPECT_TRUE(table.remove_row(0));
+    EXPECT_TRUE(table.rows().empty());
+
+    table.set_nearby({"00000002"});
     const std::vector<DeviceRow> rows = table.rows();
     EXPECT_EQ(ids_of(rows), std::vector<std::string>{"00000002"});
     EXPECT_EQ(rows[0].key, KeySource::None);
-    EXPECT_FALSE(rows[0].removable);
+}
+
+TEST(DeviceTable, RemovesAGoneDeviceWithoutAKey) {
+    DeviceTable table;
+    table.set_nearby({"00000002"});
+    table.set_nearby({});
+
+    EXPECT_TRUE(table.rows().at(0).removable);
+    EXPECT_TRUE(table.remove_row(0));
+    EXPECT_TRUE(table.rows().empty());
+}
+
+TEST_F(StartableDeviceTest, ForgetsAGoneDeviceWhenItsListedRowIsRemoved) {
+    table.attempt_queued("3F9A12C4", 7);
+    table.attempt_finished(7, Succeeded{true});
+    table.set_nearby({});
+
+    EXPECT_TRUE(table.remove_row(0));
+    EXPECT_TRUE(table.rows().empty());
 }
 
 TEST(DeviceTable, RefusesToRemoveAMissingRow) {

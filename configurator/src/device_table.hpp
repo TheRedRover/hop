@@ -93,7 +93,8 @@ class DeviceTable {
 
     /**
      * Remove a row, whatever its source, with its typed key and its last outcome. A device that
-     * the scanner has found stays in the table, as a found device without a key at the end.
+     * the scanner hears now comes back at once, as a found device without a key at the end. Any
+     * other comes back only when the scanner hears it again.
      *
      * @return False unless the row is removable.
      */

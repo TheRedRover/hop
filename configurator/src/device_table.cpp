@@ -129,8 +129,15 @@ bool DeviceTable::remove_row(std::size_t row) {
     }
 
     if (removed.device_id.has_value()) {
-        m_typed.erase(*removed.device_id);
-        m_progress.erase(*removed.device_id);
+        const std::string& id = *removed.device_id;
+        m_typed.erase(id);
+        m_progress.erase(id);
+
+        // The scanner reports only changes, so a device in range must stay found by hand.
+        std::erase(m_found, id);
+        if (m_nearby.contains(id)) {
+            m_found.push_back(id);
+        }
     }
 
     return true;
@@ -251,11 +258,12 @@ std::vector<DeviceTable::KeyedRow> DeviceTable::build() const {
 
         row.action    = action_of(row);
         row.checkable = checkable(row);
-        // A found device without a key or an outcome has nothing that removing would clear.
+        // A found device in range without a key or an outcome would come straight back as it is.
         const bool running =
             row.state == AttemptState::Queued || row.state == AttemptState::Running;
-        const bool empty = row.only_found && row.key == KeySource::None && !row.outcome;
-        row.removable    = !running && !empty;
+        const bool empty =
+            row.only_found && row.nearby && row.key == KeySource::None && !row.outcome;
+        row.removable = !running && !empty;
     }
 
     return rows;
