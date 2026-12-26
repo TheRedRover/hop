@@ -36,6 +36,9 @@ Explain the reason in the comment itself. Write other comments with `//`, such a
 
 ## Local checks
 
-Build with `cmake -S . -B build && cmake --build build`.
+Activate the zcbor environment from the README with `. .local/cddl/bin/activate`.
+Build everything with `cmake -S . -B build -DHOP_BUILD_LINUX_CONFIGURATOR=ON && cmake --build build`.
+Without the option, the configurator, its tests and the end-to-end tests are left out.
 Run the tests with `ctest --test-dir build`.
 Check formatting with `git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run --Werror`.
+Lint the files you changed with `clang-tidy -p build <file>...`.
