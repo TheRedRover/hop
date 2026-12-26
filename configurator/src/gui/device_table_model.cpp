@@ -292,10 +292,12 @@ DeviceTableModel::Overview DeviceTableModel::overview() const {
         overview.found += row.nearby ? 1 : 0;
         overview.ready += row.action == RowAction::Start ? 1 : 0;
 
+        // A cancelled attempt is grey like a queued one, but it no longer runs.
         const Tone tone = status_tone(row);
         overview.configured += tone == Tone::Success ? 1 : 0;
         overview.failed += tone == Tone::Danger ? 1 : 0;
-        overview.running += tone == Tone::Waiting || tone == Tone::Busy ? 1 : 0;
+        overview.running +=
+            row.state == AttemptState::Queued || row.state == AttemptState::Running ? 1 : 0;
     }
 
     return overview;
