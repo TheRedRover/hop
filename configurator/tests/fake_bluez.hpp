@@ -71,6 +71,10 @@ class FakeBluez {
     [[nodiscard]]
     int lists() const;
 
+    /** Return the object of every device that Disconnect was called on, in order. */
+    [[nodiscard]]
+    std::vector<std::string> disconnected() const;
+
     /** Wait until `count` GetManagedObjects calls were answered. Return false on timeout. */
     [[nodiscard]]
     bool wait_for_lists(int count, std::chrono::milliseconds timeout);
@@ -88,10 +92,11 @@ class FakeBluez {
     /** Record the Transport of a SetDiscoveryFilter call, a{sv}. */
     int read_filter(sd_bus_message* call);
 
-    mutable std::mutex m_mutex; // Guards the two members below it.
+    mutable std::mutex m_mutex; // Guards the members below it.
     std::condition_variable m_listed;
     std::vector<FakeBluezDevice> m_devices;
     int m_lists = 0;
+    std::vector<std::string> m_disconnected;
 
     // The peer never authenticates once the fake stops, so closing must not wait to flush.
     systemd::Handle<sd_bus*, sd_bus_close_unref> m_client;

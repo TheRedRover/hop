@@ -75,7 +75,23 @@ class BluezScanner {
     [[nodiscard]]
     std::optional<hop::transport::ble::Address> address_of(const std::string& device_id) const;
 
+    /**
+     * Drop the BLE link to a device the scanner has reported. BlueZ keeps the link after the last
+     * channel closes, and it never forgets a connected device, so without this the device would
+     * look in range long after it stopped advertising. It may be called from any thread, and it
+     * returns once BlueZ has answered.
+     *
+     * @return 0, -EHOSTDOWN for a device the scanner never reported, or the error of the call.
+     */
+    int disconnect(const std::string& device_id);
+
   private:
+    /** What the scanner keeps of a device it has reported. */
+    struct KnownDevice {
+        hop::transport::ble::Address address; ///< Where channels connect to.
+        std::string path;                     ///< Its BlueZ object.
+    };
+
     /** Keep the handlers until the scan begins. */
     explicit BluezScanner(ScanHandlers handlers) : m_handlers(std::move(handlers)) {}
 
@@ -83,8 +99,8 @@ class BluezScanner {
     [[nodiscard]]
     int begin(sd_bus* bus);
 
-    /** Keep the address of a device. */
-    void remember(const std::string& device_id, const hop::transport::ble::Address& address);
+    /** Keep the address and the object of a device. */
+    void remember(const std::string& device_id, KnownDevice device);
 
     /** Report the devices in range until stopped or until BlueZ fails, then stop discovery. */
     void scan(const std::stop_token& stop);
@@ -92,9 +108,10 @@ class BluezScanner {
     ScanHandlers m_handlers;
     hop::systemd::Bus m_own_bus; // Set only when the scanner opened the system bus itself.
     sd_bus* m_bus = nullptr;
+    std::mutex m_bus_mutex; // The thread and disconnect() share the bus, which is not thread-safe.
     std::string m_adapter;
-    mutable std::mutex m_mutex; // Guards the addresses, which other threads read.
-    std::map<std::string, hop::transport::ble::Address> m_addresses;
+    mutable std::mutex m_mutex; // Guards the devices, which other threads read.
+    std::map<std::string, KnownDevice> m_devices;
     std::jthread m_thread; // Last, so it stops before the members it uses go away.
 };
 

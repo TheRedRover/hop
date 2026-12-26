@@ -161,6 +161,34 @@ TEST_F(BluezScannerTest, KnowsTheAddressOfAFoundDevice) {
     EXPECT_FALSE(scanner->address_of("00000001").has_value());
 }
 
+TEST_F(BluezScannerTest, DisconnectsAFoundDevice) {
+    bluez.add_device({.name = "HOP-00000001", .address = "B8:27:EB:00:00:01"});
+    bluez.add_device({.name = "HOP-3F9A12C4", .address = "B8:27:EB:D6:41:8F"});
+    ASSERT_EQ(start_scanner(), 0);
+    ASSERT_TRUE(wait_for_nearby({"00000001", "3F9A12C4"}));
+
+    EXPECT_EQ(scanner->disconnect("3F9A12C4"), 0);
+    EXPECT_EQ(bluez.disconnected(), std::vector<std::string>{"/org/bluez/hci0/dev_1"});
+}
+
+TEST_F(BluezScannerTest, DisconnectsAGoneDevice) {
+    bluez.add_device({.name = "HOP-3F9A12C4"});
+    ASSERT_EQ(start_scanner(), 0);
+    ASSERT_TRUE(wait_for_nearby({"3F9A12C4"}));
+    bluez.remove_device("HOP-3F9A12C4");
+    ASSERT_TRUE(wait_for_nearby({}));
+
+    EXPECT_EQ(scanner->disconnect("3F9A12C4"), 0);
+    EXPECT_EQ(bluez.disconnected(), std::vector<std::string>{"/org/bluez/hci0/dev_0"});
+}
+
+TEST_F(BluezScannerTest, RefusesToDisconnectAnUnknownDevice) {
+    ASSERT_EQ(start_scanner(), 0);
+
+    EXPECT_EQ(scanner->disconnect("3F9A12C4"), -EHOSTDOWN);
+    EXPECT_TRUE(bluez.disconnected().empty());
+}
+
 TEST_F(BluezScannerTest, ReportsADeviceSwitchedOnLater) {
     ASSERT_EQ(start_scanner(), 0);
     wait_for_more_lists();

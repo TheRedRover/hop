@@ -68,6 +68,17 @@ TEST_F(BluezChannelOpenerTest, GivesUpWhenStoppedFirst) {
     int error = 0;
     EXPECT_EQ(opener.open("3F9A12C4", stop.get_token(), error), nullptr);
     EXPECT_EQ(error, -ECANCELED);
+
+    // Without a socket there was no link to drop.
+    EXPECT_TRUE(bluez.disconnected().empty());
+}
+
+TEST_F(BluezChannelOpenerTest, LeavesTheLinksAloneForAnUnknownDevice) {
+    BluezChannelOpener opener(*scanner);
+
+    int error = 0;
+    EXPECT_EQ(opener.open("00000001", {}, error), nullptr);
+    EXPECT_TRUE(bluez.disconnected().empty());
 }
 
 } // namespace

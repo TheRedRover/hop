@@ -87,14 +87,39 @@ TEST_F(L2capTransportTest, ReportsThatTheDeviceLeft) {
     EXPECT_EQ(transport->send_packet(buffer), -EPIPE);
 }
 
+TEST(L2capTransportClose, CallsOnClosedOnceTheSocketHasClosed) {
+    std::array<int, 2> fds{};
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fds.data()), 0);
+
+    // The device end reads the end of the stream only once the transport's end has closed.
+    int calls          = 0;
+    bool closed_before = false;
+    auto transport     = std::make_unique<L2capTransport>(fds[0], hop::transport::ble::Mtu{}, [&] {
+        ++calls;
+        std::array<std::uint8_t, 8> buffer{};
+        closed_before = recv(fds[1], buffer.data(), buffer.size(), MSG_DONTWAIT) == 0;
+    });
+    transport.reset();
+    close(fds[1]);
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_TRUE(closed_before);
+}
+
 TEST(L2capTransportCreate, GivesUpWhenStoppedBeforeConnecting) {
     std::stop_source stop;
     stop.request_stop();
 
-    int error = 0;
-    EXPECT_EQ(L2capTransport::create(hop::transport::ble::Address{}, 1s, stop.get_token(), error),
-              nullptr);
+    int error   = 0;
+    bool called = false;
+    EXPECT_EQ(
+        L2capTransport::create(
+            hop::transport::ble::Address{}, 1s, stop.get_token(), [&] { called = true; }, error),
+        nullptr);
     EXPECT_EQ(error, -ECANCELED);
+
+    // No socket was opened, so there is nothing to report.
+    EXPECT_FALSE(called);
 }
 
 } // namespace

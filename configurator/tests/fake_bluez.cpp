@@ -157,6 +157,11 @@ int FakeBluez::lists() const {
     return m_lists;
 }
 
+std::vector<std::string> FakeBluez::disconnected() const {
+    const std::lock_guard lock(m_mutex);
+    return m_disconnected;
+}
+
 bool FakeBluez::wait_for_lists(int count, std::chrono::milliseconds timeout) {
     std::unique_lock lock(m_mutex);
     return m_listed.wait_for(lock, timeout, [&] { return m_lists >= count; });
@@ -233,6 +238,15 @@ int FakeBluez::on_call(sd_bus_message* call, void* userdata, sd_bus_error* /*err
         }
 
         fake->discovering = true;
+        return sd_bus_reply_method_return(call, "");
+    }
+
+    if (member == "Disconnect") {
+        {
+            const std::lock_guard lock(fake->m_mutex);
+            fake->m_disconnected.emplace_back(sd_bus_message_get_path(call));
+        }
+
         return sd_bus_reply_method_return(call, "");
     }
 

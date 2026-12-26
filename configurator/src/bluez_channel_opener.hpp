@@ -12,19 +12,20 @@ namespace hop::configurator {
 
 /**
  * The Linux ChannelOpener: connects to the L2CAP channel of a device that the scanner has
- * found, at the address the scanner saw.
+ * found, at the address the scanner saw. Once a channel's socket closes, whether the channel
+ * opened or not, it drops the BLE link too, which BlueZ would otherwise keep.
  */
 class BluezChannelOpener final : public ChannelOpener {
   public:
     /**
      * Open channels to the devices the scanner finds.
      *
-     * @param scanner Knows the address of each device. It must outlive the opener.
+     * @param scanner Knows the address of each device and drops links. It must outlive the
+     *                opener and every channel it opens.
      * @param connect_timeout The longest wait for a device to accept a channel.
      */
     explicit BluezChannelOpener(
-        const BluezScanner& scanner,
-        std::chrono::milliseconds connect_timeout = std::chrono::seconds(10))
+        BluezScanner& scanner, std::chrono::milliseconds connect_timeout = std::chrono::seconds(10))
         : m_scanner(scanner), m_connect_timeout(connect_timeout) {}
 
     /**
@@ -41,7 +42,7 @@ class BluezChannelOpener final : public ChannelOpener {
                                     int& error) override;
 
   private:
-    const BluezScanner& m_scanner;
+    BluezScanner& m_scanner;
     std::chrono::milliseconds m_connect_timeout;
 };
 

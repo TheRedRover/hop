@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 
 namespace hop::configurator {
 namespace {
@@ -41,7 +42,9 @@ int wait_for(int fd, short events, std::chrono::milliseconds timeout) {
 
 std::unique_ptr<L2capTransport> L2capTransport::create(const Address& address,
                                                        std::chrono::milliseconds timeout,
-                                                       const std::stop_token& stop, int& error) {
+                                                       const std::stop_token& stop,
+                                                       std::function<void()> on_closed,
+                                                       int& error) {
     if (stop.stop_requested()) {
         error = -ECANCELED;
         return nullptr;
@@ -54,8 +57,9 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const Address& address,
         return nullptr;
     }
 
-    // From here the transport closes the socket on every failure. The MTUs come once connected.
-    auto transport = std::make_unique<L2capTransport>(fd, Mtu{});
+    // From here the transport closes the socket on every failure and calls on_closed. The MTUs
+    // come once connected.
+    auto transport = std::make_unique<L2capTransport>(fd, Mtu{}, std::move(on_closed));
 
     // TLS authenticates the device, so the link needs no pairing.
     const kernel::bt_security security{kernel::BT_SECURITY_LOW, 0};
@@ -132,10 +136,14 @@ std::unique_ptr<L2capTransport> L2capTransport::create(const Address& address,
     return transport;
 }
 
-L2capTransport::L2capTransport(int fd, Mtu mtu) : m_fd(fd), m_mtu(mtu) {}
+L2capTransport::L2capTransport(int fd, Mtu mtu, std::function<void()> on_closed)
+    : m_fd(fd), m_mtu(mtu), m_on_closed(std::move(on_closed)) {}
 
 L2capTransport::~L2capTransport() {
     close(m_fd);
+    if (m_on_closed) {
+        m_on_closed();
+    }
 }
 
 int L2capTransport::send_packet(std::span<const std::uint8_t> packet) {

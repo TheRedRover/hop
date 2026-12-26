@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -31,10 +32,14 @@ inline constexpr std::string_view OBJECT_MANAGER_INTERFACE = "org.freedesktop.DB
 // How often the scanner asks BlueZ for its devices.
 constexpr std::chrono::milliseconds POLL_INTERVAL = 500ms;
 
+// The longest wait for BlueZ to drop a link. It answers once the link is gone.
+constexpr std::uint64_t DISCONNECT_TIMEOUT_USEC = 5'000'000;
+
 /** A HOP device in range. */
 struct ScannedDevice {
-    std::string id;  ///< The ID in its advertised name.
-    Address address; ///< Its public address, which a channel connects to.
+    std::string id;   ///< The ID in its advertised name.
+    Address address;  ///< Its public address, which a channel connects to.
+    std::string path; ///< Its BlueZ object.
 };
 
 /** What one list of BlueZ objects holds for the scanner. */
@@ -102,7 +107,7 @@ int read_device(sd_bus_message* properties, std::optional<ScannedDevice>& device
     std::string id                      = device_id_of(name);
     const std::optional<Address> parsed = hop::transport::ble::parse_address(address);
     if (!id.empty() && parsed.has_value()) {
-        device = ScannedDevice{std::move(id), *parsed};
+        device = ScannedDevice{.id = std::move(id), .address = *parsed, .path = {}};
     }
 
     return result;
@@ -127,6 +132,7 @@ int list_objects(sd_bus* bus, BluezObjects& objects) {
                 std::optional<ScannedDevice> device;
                 const int read = read_device(properties, device);
                 if (read >= 0 && device.has_value()) {
+                    device->path = path;
                     objects.devices.push_back(std::move(*device));
                 }
 
@@ -205,24 +211,50 @@ int BluezScanner::begin(sd_bus* bus) {
         return result;
     }
 
-    // From here on only the thread uses the bus, because sd-bus is not thread-safe.
+    // From here on the thread and disconnect() share the bus, one at a time.
     m_thread = std::jthread([this](const std::stop_token& stop) { scan(stop); });
     return 0;
 }
 
 std::optional<Address> BluezScanner::address_of(const std::string& device_id) const {
     const std::lock_guard lock(m_mutex);
-    const auto found = m_addresses.find(device_id);
-    if (found == m_addresses.end()) {
+    const auto found = m_devices.find(device_id);
+    if (found == m_devices.end()) {
         return std::nullopt;
     }
 
-    return found->second;
+    return found->second.address;
 }
 
-void BluezScanner::remember(const std::string& device_id, const Address& address) {
+int BluezScanner::disconnect(const std::string& device_id) {
+    std::string path;
+    {
+        const std::lock_guard lock(m_mutex);
+        const auto found = m_devices.find(device_id);
+        if (found == m_devices.end()) {
+            return -EHOSTDOWN;
+        }
+
+        path = found->second.path;
+    }
+
+    const std::lock_guard bus_lock(m_bus_mutex);
+    BusMessage call;
+    int result =
+        sd_bus_message_new_method_call(m_bus, call.reset_and_get_address(), BLUEZ.data(),
+                                       path.c_str(), DEVICE_INTERFACE.data(), "Disconnect");
+    if (result < 0) {
+        return result;
+    }
+
+    BusError error;
+    result = sd_bus_call(m_bus, call.get(), DISCONNECT_TIMEOUT_USEC, error.get(), nullptr);
+    return result < 0 ? result : 0;
+}
+
+void BluezScanner::remember(const std::string& device_id, KnownDevice device) {
     const std::lock_guard lock(m_mutex);
-    m_addresses.insert_or_assign(device_id, address);
+    m_devices.insert_or_assign(device_id, std::move(device));
 }
 
 void BluezScanner::scan(const std::stop_token& stop) {
@@ -232,15 +264,19 @@ void BluezScanner::scan(const std::stop_token& stop) {
     int error = 0;
     while (!stop.stop_requested()) {
         BluezObjects objects;
-        error = list_objects(m_bus, objects);
+        {
+            const std::lock_guard bus_lock(m_bus_mutex);
+            error = list_objects(m_bus, objects);
+        }
+
         if (error < 0) {
             break;
         }
 
         std::vector<std::string> nearby;
-        for (const ScannedDevice& device : objects.devices) {
-            remember(device.id, device.address);
+        for (ScannedDevice& device : objects.devices) {
             nearby.push_back(device.id);
+            remember(device.id, {.address = device.address, .path = std::move(device.path)});
         }
 
         // Sorted and without duplicates, so the same devices always compare equal.
@@ -256,8 +292,11 @@ void BluezScanner::scan(const std::stop_token& stop) {
     }
 
     // Closing the bus would stop discovery too, but only once the connection goes away.
-    [[maybe_unused]]
-    const int stopped = call_adapter(m_bus, m_adapter, "StopDiscovery");
+    {
+        const std::lock_guard bus_lock(m_bus_mutex);
+        [[maybe_unused]]
+        const int stopped = call_adapter(m_bus, m_adapter, "StopDiscovery");
+    }
 
     if (error < 0) {
         m_handlers.on_failure(error);
