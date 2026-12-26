@@ -22,7 +22,7 @@ enum class KeySource {
     Typed, ///< Typed into the table, which wins over the file.
 };
 
-/** How far the attempt of a row has got. */
+/** How far the attempt or status check of a row has got. */
 enum class AttemptState {
     NotStarted, ///< Never pushed to the queue.
     Queued,     ///< Waiting for a worker.
@@ -33,7 +33,7 @@ enum class AttemptState {
 /** What the button of a row does. */
 enum class RowAction {
     None,  ///< No button: the row cannot start, runs now, or succeeded.
-    Start, ///< Start its first attempt.
+    Start, ///< Start its first attempt, or one after a check found the device free or busy.
     Retry, ///< Start a new attempt after one that did not succeed.
 };
 
@@ -49,7 +49,9 @@ struct DeviceRow {
     std::optional<AttemptStage> stage;             ///< The latest stage while it runs.
     std::optional<AttemptOutcome> outcome;         ///< How its last attempt ended.
     RowAction action = RowAction::None;            ///< What its button does.
-    bool removable   = true; ///< Its row has something to remove and no attempt of it runs.
+    bool checking    = false; ///< Its latest task is a status check, not an attempt.
+    bool checkable   = false; ///< Its device can be asked what it is doing now.
+    bool removable   = true;  ///< Its row has something to remove and no attempt of it runs.
 };
 
 /**
@@ -102,14 +104,18 @@ class DeviceTable {
     std::vector<DeviceRow> rows() const;
 
     /**
-     * Return what an attempt needs to reach a device whose row can start or retry, or nullopt
-     * for any other device.
+     * Return what an attempt or a status check needs to reach a device whose row can start,
+     * retry or be checked, or nullopt for any other device.
      */
     [[nodiscard]]
     std::optional<hop::security::TlsCredentials> credentials(const std::string& device_id) const;
 
     /** Record that the device's attempt was pushed to the queue under this number. */
     void attempt_queued(const std::string& device_id, std::size_t attempt);
+
+    /** Record that a status check of the device was pushed to the queue under this number. It
+     * replaces the last outcome once it ends, as an attempt does. */
+    void check_queued(const std::string& device_id, std::size_t check);
 
     /** Record a stage of a queued attempt. An unknown number is ignored. */
     void attempt_stage(std::size_t attempt, AttemptStage stage);
@@ -124,9 +130,10 @@ class DeviceTable {
         std::optional<hop::security::PreSharedKey> psk; ///< The key an attempt would use.
     };
 
-    /** The attempt of one device. */
+    /** The attempt or status check of one device. */
     struct Progress {
         std::size_t attempt = 0;                    ///< The queue's number for it.
+        bool check          = false;                ///< It is a status check.
         AttemptState state  = AttemptState::Queued; ///< How far it has got.
         std::optional<AttemptStage> stage;          ///< The latest stage.
         std::optional<AttemptOutcome> outcome;      ///< How it ended.

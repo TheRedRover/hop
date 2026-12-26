@@ -31,10 +31,32 @@ RowAction action_of(const DeviceRow& row) {
             break;
     }
 
-    // A configured device needs nothing more. Any other end may go better another time.
-    const bool succeeded =
-        row.outcome.has_value() && std::holds_alternative<Succeeded>(*row.outcome);
-    return succeeded ? RowAction::None : RowAction::Retry;
+    // A configured device needs nothing more. A check that found the device free or busy leaves
+    // nothing to retry. Any other end may go better another time.
+    if (!row.outcome.has_value()) {
+        return RowAction::Retry;
+    }
+
+    if (std::holds_alternative<Succeeded>(*row.outcome)) {
+        return RowAction::None;
+    }
+
+    const bool checked = std::holds_alternative<Free>(*row.outcome) ||
+                         std::holds_alternative<InProgress>(*row.outcome);
+    return checked ? RowAction::Start : RowAction::Retry;
+}
+
+/** Return whether the device of a row can be asked what it is doing now. */
+bool checkable(const DeviceRow& row) {
+    if (!row.nearby || !row.issues.is_ready() || row.state == AttemptState::Queued ||
+        row.state == AttemptState::Running) {
+        return false;
+    }
+
+    // A device that was told about its success has closed setup and answers nobody.
+    const auto* succeeded =
+        row.outcome.has_value() ? std::get_if<Succeeded>(&*row.outcome) : nullptr;
+    return succeeded == nullptr || !succeeded->acknowledged;
 }
 
 } // namespace
@@ -126,7 +148,8 @@ std::vector<DeviceRow> DeviceTable::rows() const {
 std::optional<hop::security::TlsCredentials> DeviceTable::credentials(
     const std::string& device_id) const {
     for (const KeyedRow& keyed : build()) {
-        if (keyed.row.device_id == device_id && keyed.row.action != RowAction::None) {
+        if (keyed.row.device_id == device_id &&
+            (keyed.row.action != RowAction::None || keyed.row.checkable)) {
             return hop::security::TlsCredentials{device_id, *keyed.psk};
         }
     }
@@ -136,6 +159,10 @@ std::optional<hop::security::TlsCredentials> DeviceTable::credentials(
 
 void DeviceTable::attempt_queued(const std::string& device_id, std::size_t attempt) {
     m_progress.insert_or_assign(device_id, Progress{.attempt = attempt});
+}
+
+void DeviceTable::check_queued(const std::string& device_id, std::size_t check) {
+    m_progress.insert_or_assign(device_id, Progress{.attempt = check, .check = true});
 }
 
 void DeviceTable::attempt_stage(std::size_t attempt, AttemptStage stage) {
@@ -215,13 +242,15 @@ std::vector<DeviceTable::KeyedRow> DeviceTable::build() const {
 
             if (const auto progress = m_progress.find(*row.device_id);
                 progress != m_progress.end()) {
-                row.state   = progress->second.state;
-                row.stage   = progress->second.stage;
-                row.outcome = progress->second.outcome;
+                row.state    = progress->second.state;
+                row.stage    = progress->second.stage;
+                row.outcome  = progress->second.outcome;
+                row.checking = progress->second.check;
             }
         }
 
-        row.action = action_of(row);
+        row.action    = action_of(row);
+        row.checkable = checkable(row);
         // A found device without a key or an outcome has nothing that removing would clear.
         const bool running =
             row.state == AttemptState::Queued || row.state == AttemptState::Running;

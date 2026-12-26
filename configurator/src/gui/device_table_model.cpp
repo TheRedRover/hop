@@ -161,7 +161,7 @@ QString status_text(const DeviceRow& row) {
         case AttemptState::Queued:
             return QStringLiteral("Waiting");
         case AttemptState::Running:
-            return stage_text(row.stage);
+            return row.checking ? QStringLiteral("Checking") : stage_text(row.stage);
         case AttemptState::Finished:
             break;
     }
@@ -189,6 +189,15 @@ DeviceTableModel::Tone status_tone(const DeviceRow& row) {
 
     if (std::holds_alternative<Succeeded>(*row.outcome)) {
         return Tone::Success;
+    }
+
+    // A free device is as good as a new one, and a busy one is waited for.
+    if (std::holds_alternative<Free>(*row.outcome)) {
+        return Tone::Neutral;
+    }
+
+    if (std::holds_alternative<InProgress>(*row.outcome)) {
+        return Tone::Waiting;
     }
 
     // A cancelled attempt did nothing wrong.
@@ -275,6 +284,11 @@ void DeviceTableModel::attempt_queued(const std::string& device_id, std::size_t 
     refresh();
 }
 
+void DeviceTableModel::check_queued(const std::string& device_id, std::size_t check) {
+    m_table.check_queued(device_id, check);
+    refresh();
+}
+
 void DeviceTableModel::attempt_stage(std::size_t attempt, AttemptStage stage) {
     m_table.attempt_stage(attempt, stage);
     refresh();
@@ -303,14 +317,22 @@ DeviceTableModel::Overview DeviceTableModel::overview() const {
     return overview;
 }
 
-bool DeviceTableModel::any_action() const {
-    for (const DeviceRow& row : m_rows) {
-        if (row.action != RowAction::None) {
-            return true;
-        }
-    }
+bool DeviceTableModel::can_start(int row) const {
+    return row >= 0 && row < rowCount() &&
+           m_rows[static_cast<std::size_t>(row)].action != RowAction::None;
+}
 
-    return false;
+bool DeviceTableModel::can_check(int row) const {
+    return row >= 0 && row < rowCount() && m_rows[static_cast<std::size_t>(row)].checkable;
+}
+
+bool DeviceTableModel::any_action() const {
+    return std::ranges::any_of(m_rows,
+                               [](const DeviceRow& row) { return row.action != RowAction::None; });
+}
+
+bool DeviceTableModel::any_check() const {
+    return std::ranges::any_of(m_rows, [](const DeviceRow& row) { return row.checkable; });
 }
 
 void DeviceTableModel::advance_animation() {
@@ -414,6 +436,14 @@ QVariant DeviceTableModel::data(const QModelIndex& index, int role) const {
 
     if (role == ENABLED_ROLE && column == ActionColumn) {
         return row.action != RowAction::None;
+    }
+
+    if (role == ENABLED_ROLE && column == CheckColumn) {
+        return row.checkable;
+    }
+
+    if (role == Qt::ToolTipRole && column == CheckColumn) {
+        return QStringLiteral("Ask the device what it is doing");
     }
 
     if (role == ENABLED_ROLE && column == RemoveColumn) {

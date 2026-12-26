@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/icons">
+        <file alias="activity.svg">icons/activity.svg</file>
         <file alias="check.svg">icons/check.svg</file>
         <file alias="chevron-down.svg">icons/chevron-down.svg</file>
         <file alias="clock.svg">icons/clock.svg</file>

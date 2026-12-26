@@ -23,6 +23,7 @@ class DeviceTableModel final : public QAbstractTableModel {
         KeyColumn,    ///< Where the key comes from. The key itself is never shown.
         StatusColumn, ///< How far the attempt has got, or how it ended.
         ActionColumn, ///< The button that starts or retries the attempt.
+        CheckColumn,  ///< The button that asks the device what it is doing.
         RemoveColumn, ///< The button that removes the row.
         ColumnCount,  ///< Not a column: how many there are.
     };
@@ -30,7 +31,7 @@ class DeviceTableModel final : public QAbstractTableModel {
     /** How a status cell is coloured, and which mark stands in front of its text. */
     enum class Tone {
         Neutral, ///< Nothing has happened yet: soft text, no mark.
-        Waiting, ///< Queued, or cancelled: grey text with a clock.
+        Waiting, ///< Queued, cancelled, or busy with another attempt: grey text with a clock.
         Busy,    ///< Running: blue text with a spinner.
         Success, ///< Configured: green text with a check mark.
         Danger,  ///< Failed: red text with an exclamation mark.
@@ -58,7 +59,7 @@ class DeviceTableModel final : public QAbstractTableModel {
         int ready      = 0; ///< Rows whose Start button works.
         int configured = 0; ///< Rows whose device joined the network.
         int failed     = 0; ///< Rows whose last attempt failed.
-        int running    = 0; ///< Rows whose attempt is queued or running.
+        int running    = 0; ///< Rows whose attempt or check is queued or running.
     };
 
     /** Return every text the action button can show, so a view can make room for the widest. */
@@ -81,14 +82,17 @@ class DeviceTableModel final : public QAbstractTableModel {
     void remove_row(int row);
 
     /**
-     * Return what an attempt needs to reach the device of a row whose button works, or nullopt
-     * for any other row.
+     * Return what an attempt or a status check needs to reach the device of a row whose start or
+     * check button works, or nullopt for any other row.
      */
     [[nodiscard]]
     std::optional<hop::security::TlsCredentials> credentials(int row) const;
 
     /** Record that the device's attempt was pushed to the queue under this number. */
     void attempt_queued(const std::string& device_id, std::size_t attempt);
+
+    /** Record that a status check of the device was pushed to the queue under this number. */
+    void check_queued(const std::string& device_id, std::size_t check);
 
     /** Show a stage of a queued attempt. */
     void attempt_stage(std::size_t attempt, AttemptStage stage);
@@ -100,9 +104,21 @@ class DeviceTableModel final : public QAbstractTableModel {
     [[nodiscard]]
     Overview overview() const;
 
+    /** Return whether the action button of a row works now. */
+    [[nodiscard]]
+    bool can_start(int row) const;
+
+    /** Return whether the check button of a row works now. */
+    [[nodiscard]]
+    bool can_check(int row) const;
+
     /** Return whether any row's action button works now. */
     [[nodiscard]]
     bool any_action() const;
+
+    /** Return whether any row's check button works now. */
+    [[nodiscard]]
+    bool any_check() const;
 
     /** Move every spinner one frame on. */
     void advance_animation();

@@ -206,6 +206,9 @@ QWidget* MainWindow::create_devices() {
     auto* action = new ButtonDelegate(ButtonDelegate::Look::Link, m_view);
     m_view->setItemDelegateForColumn(DeviceTableModel::ActionColumn, action);
     connect(action, &ButtonDelegate::clicked, this, &MainWindow::start_row);
+    auto* check = new ButtonDelegate(ButtonDelegate::Look::Check, m_view);
+    m_view->setItemDelegateForColumn(DeviceTableModel::CheckColumn, check);
+    connect(check, &ButtonDelegate::clicked, this, &MainWindow::check_row);
     auto* remove = new ButtonDelegate(ButtonDelegate::Look::Trash, m_view);
     m_view->setItemDelegateForColumn(DeviceTableModel::RemoveColumn, remove);
     connect(remove, &ButtonDelegate::clicked, m_model, &DeviceTableModel::remove_row);
@@ -213,6 +216,7 @@ QWidget* MainWindow::create_devices() {
     // The button columns keep the width of their widest button, whatever the rows show now.
     const std::pair<int, ButtonDelegate*> button_columns[] = {
         {DeviceTableModel::ActionColumn, action},
+        {DeviceTableModel::CheckColumn, check},
         {DeviceTableModel::RemoveColumn, remove},
     };
     for (const auto& [column, delegate] : button_columns) {
@@ -296,6 +300,11 @@ QWidget* MainWindow::create_sidebar() {
         }
     });
 
+    m_check_all = new QPushButton(line_icon(QStringLiteral("activity"), theme::SOFT_TEXT),
+                                  QStringLiteral("Check all"), this);
+    m_check_all->setToolTip(QStringLiteral("Ask every device in range what it is doing"));
+    connect(m_check_all, &QPushButton::clicked, this, &MainWindow::check_all);
+
     m_start_all = new QPushButton(line_icon(QStringLiteral("play"), 0xFFFFFF),
                                   QStringLiteral("Start all"), this);
     m_start_all->setObjectName(QStringLiteral("primary"));
@@ -337,7 +346,12 @@ QWidget* MainWindow::create_sidebar() {
     m_configured = add_overview_line(layout, QStringLiteral("Configured"), theme::FOUND);
     m_failed     = add_overview_line(layout, QStringLiteral("Failed"), theme::DANGER);
     layout->addStretch();
-    layout->addWidget(m_cancel_all);
+
+    auto* secondary = new QHBoxLayout;
+    secondary->setSpacing(8);
+    secondary->addWidget(m_cancel_all);
+    secondary->addWidget(m_check_all);
+    layout->addLayout(secondary);
     layout->addSpacing(8);
     layout->addWidget(m_start_all);
     return sidebar;
@@ -455,13 +469,14 @@ void MainWindow::show_overview() {
     m_security->setEnabled(!running);
     m_start_all->setEnabled(m_model->any_action() && wifi_credentials().has_value());
     m_cancel_all->setEnabled(running);
+    m_check_all->setEnabled(m_model->any_check());
 
     if (m_message_timer->isActive()) {
         return;
     }
 
     m_activity->setProperty("error", false);
-    m_activity->setText(running ? QStringLiteral("%1 configuring…").arg(overview.running)
+    m_activity->setText(running ? QStringLiteral("%1 in progress…").arg(overview.running)
                                 : QStringLiteral("%1 devices").arg(overview.rows));
     m_activity->style()->polish(m_activity);
 }
@@ -541,7 +556,7 @@ void MainWindow::start_row(int row) {
         return;
     }
 
-    push(row, *wifi);
+    push(row, wifi);
 }
 
 void MainWindow::start_all() {
@@ -551,7 +566,21 @@ void MainWindow::start_all() {
     }
 
     for (int row = 0; row < m_model->rowCount(); ++row) {
-        push(row, *wifi);
+        if (m_model->can_start(row)) {
+            push(row, wifi);
+        }
+    }
+}
+
+void MainWindow::check_row(int row) {
+    push(row, std::nullopt);
+}
+
+void MainWindow::check_all() {
+    for (int row = 0; row < m_model->rowCount(); ++row) {
+        if (m_model->can_check(row)) {
+            push(row, std::nullopt);
+        }
     }
 }
 
@@ -574,8 +603,9 @@ std::optional<hop::wifi::WifiCredentials> MainWindow::wifi_credentials() const {
     return wifi;
 }
 
-bool MainWindow::push(int row, const hop::wifi::WifiCredentials& wifi) {
-    if (!m_queue) {
+bool MainWindow::push(int row, const std::optional<hop::wifi::WifiCredentials>& wifi) {
+    const bool allowed = wifi.has_value() ? m_model->can_start(row) : m_model->can_check(row);
+    if (!m_queue || !allowed) {
         return false;
     }
 
@@ -585,9 +615,13 @@ bool MainWindow::push(int row, const hop::wifi::WifiCredentials& wifi) {
     }
 
     const std::string device_id = credentials->device_id;
-    const std::size_t attempt =
-        m_queue->push(make_connect(*m_opener, std::move(*credentials), HANDSHAKE_TIMEOUT), wifi);
-    m_model->attempt_queued(device_id, attempt);
+    Connect connect = make_connect(*m_opener, std::move(*credentials), HANDSHAKE_TIMEOUT);
+    if (wifi.has_value()) {
+        m_model->attempt_queued(device_id, m_queue->push(std::move(connect), *wifi));
+    } else {
+        m_model->check_queued(device_id, m_queue->push_check(std::move(connect)));
+    }
+
     return true;
 }
 

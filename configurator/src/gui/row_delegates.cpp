@@ -165,7 +165,7 @@ void StatusDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option
 QRect ButtonDelegate::button_rect(const QStyleOptionViewItem& option,
                                   const QModelIndex& index) const {
     const QPoint centre = option.rect.center();
-    if (m_look == Look::Trash) {
+    if (m_look != Look::Link) {
         return {centre.x() - BUTTON_HEIGHT / 2, centre.y() - BUTTON_HEIGHT / 2 + 1, BUTTON_HEIGHT,
                 BUTTON_HEIGHT};
     }
@@ -193,19 +193,22 @@ void ButtonDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
 
-    if (m_look == Look::Trash) {
+    if (m_look != Look::Link) {
+        const bool trash = m_look == Look::Trash;
         if (hovered) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(theme::DANGER_TINT));
+            painter->setBrush(QColor(trash ? theme::DANGER_TINT : theme::HOVER));
             painter->drawRoundedRect(button, CORNER_RADIUS, CORNER_RADIUS);
         }
 
-        const QRgb colour = !enabled  ? theme::DISABLED_TEXT
-                            : hovered ? theme::DANGER_HOVER
-                                      : theme::WAITING;
+        const QRgb hover_colour = trash ? theme::DANGER_HOVER : theme::LINK;
+        const QRgb colour       = !enabled  ? theme::DISABLED_TEXT
+                                  : hovered ? hover_colour
+                                            : theme::WAITING;
         painter->drawPixmap(
             square_at(button.center().x() - ICON_SIZE / 2 + 1, button.center().y() + 1, ICON_SIZE),
-            icon_pixmap(QStringLiteral("trash"), colour, ICON_SIZE));
+            icon_pixmap(trash ? QStringLiteral("trash") : QStringLiteral("activity"), colour,
+                        ICON_SIZE));
         painter->restore();
         return;
     }
@@ -229,7 +232,7 @@ QSize ButtonDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelI
 }
 
 int ButtonDelegate::column_width(const QFont& font, const QStringList& texts) const {
-    if (m_look == Look::Trash) {
+    if (m_look != Look::Link) {
         return BUTTON_HEIGHT + 2 * GAP;
     }
 

@@ -12,6 +12,8 @@ using hop::configurator::AttemptState;
 using hop::configurator::DeviceRow;
 using hop::configurator::DeviceTable;
 using hop::configurator::Failed;
+using hop::configurator::Free;
+using hop::configurator::InProgress;
 using hop::configurator::KeySource;
 using hop::configurator::make_entry;
 using hop::configurator::RowAction;
@@ -338,6 +340,70 @@ TEST_F(StartableDeviceTest, KeepsTheAttemptWhenAnotherInventoryLoads) {
     table.load_inventory({make_entry("3F9A12C4", KEY_B)});
 
     EXPECT_EQ(row().state, AttemptState::Queued);
+}
+
+TEST_F(StartableDeviceTest, ChecksADeviceInRangeWithAKey) {
+    EXPECT_TRUE(row().checkable);
+
+    table.set_nearby({});
+    EXPECT_FALSE(row().checkable);
+
+    table.set_nearby({"3F9A12C4"});
+    table.load_inventory({make_entry("3F9A12C4", "")});
+    EXPECT_FALSE(row().checkable);
+}
+
+TEST_F(StartableDeviceTest, FollowsACheck) {
+    table.check_queued("3F9A12C4", 7);
+    EXPECT_EQ(row().state, AttemptState::Queued);
+    EXPECT_TRUE(row().checking);
+    EXPECT_FALSE(row().checkable);
+    EXPECT_EQ(row().action, RowAction::None);
+
+    table.attempt_stage(7, AttemptStage::Connecting);
+    EXPECT_EQ(row().state, AttemptState::Running);
+
+    table.attempt_finished(7, Free{});
+    EXPECT_EQ(row().state, AttemptState::Finished);
+    EXPECT_TRUE(row().checkable);
+}
+
+TEST_F(StartableDeviceTest, OffersAStartAfterACheckFindsTheDeviceFreeOrBusy) {
+    table.check_queued("3F9A12C4", 7);
+    table.attempt_finished(7, Free{});
+    EXPECT_EQ(row().action, RowAction::Start);
+
+    table.check_queued("3F9A12C4", 8);
+    table.attempt_finished(8, InProgress{});
+    EXPECT_EQ(row().action, RowAction::Start);
+}
+
+TEST_F(StartableDeviceTest, OffersARetryAfterACheckFindsAFailure) {
+    table.check_queued("3F9A12C4", 7);
+    table.attempt_finished(7, Failed{ResultCode::NetworkNotFound});
+
+    EXPECT_EQ(row().action, RowAction::Retry);
+}
+
+TEST_F(StartableDeviceTest, ChecksADeviceWhoseSuccessWasNotAcknowledged) {
+    table.attempt_queued("3F9A12C4", 7);
+    table.attempt_finished(7, Succeeded{false});
+    EXPECT_EQ(row().action, RowAction::None);
+    EXPECT_TRUE(row().checkable);
+    EXPECT_TRUE(table.credentials("3F9A12C4").has_value());
+
+    table.check_queued("3F9A12C4", 8);
+    table.attempt_finished(8, Succeeded{true});
+    EXPECT_FALSE(row().checkable);
+    EXPECT_FALSE(table.credentials("3F9A12C4").has_value());
+}
+
+TEST_F(StartableDeviceTest, MarksAnAttemptAfterACheckAsNoCheck) {
+    table.check_queued("3F9A12C4", 7);
+    table.attempt_finished(7, Free{});
+    table.attempt_queued("3F9A12C4", 8);
+
+    EXPECT_FALSE(row().checking);
 }
 
 } // namespace

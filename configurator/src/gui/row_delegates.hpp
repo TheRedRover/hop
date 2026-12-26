@@ -62,6 +62,7 @@ class ButtonDelegate final : public QStyledItemDelegate {
     /** How the buttons look. */
     enum class Look {
         Link,  ///< The model's icon and text in the link colour, or nothing without a text.
+        Check, ///< A pulse that turns blue under the pointer.
         Trash, ///< A trash can that turns red under the pointer.
     };
 
@@ -76,8 +77,8 @@ class ButtonDelegate final : public QStyledItemDelegate {
                      const QModelIndex& index) override;
 
     /**
-     * Return how wide a column must be for a button with any of these texts in this font. A
-     * trash can ignores the texts.
+     * Return how wide a column must be for a button with any of these texts in this font. An
+     * icon without text ignores them.
      */
     [[nodiscard]]
     int column_width(const QFont& font, const QStringList& texts) const;

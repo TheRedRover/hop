@@ -102,12 +102,19 @@ class MainWindow final : public QMainWindow {
     /** Start the attempt of every row whose button works. */
     void start_all();
 
+    /** Ask the device of one row what it is doing. */
+    void check_row(int row);
+
+    /** Ask every device whose check button works what it is doing. */
+    void check_all();
+
     /** Return the Wi-Fi settings beside the table, or nullopt if they are not valid. */
     [[nodiscard]]
     std::optional<hop::wifi::WifiCredentials> wifi_credentials() const;
 
-    /** Push the attempt of one row. Return false if the row cannot start. */
-    bool push(int row, const hop::wifi::WifiCredentials& wifi);
+    /** Push the attempt of one row, or its status check if there are no Wi-Fi settings. Return
+     * false if the row cannot do that now. */
+    bool push(int row, const std::optional<hop::wifi::WifiCredentials>& wifi);
 
     // Widgets, owned by the window as Qt children are.
     DeviceTableModel* m_model = nullptr;
@@ -124,6 +131,7 @@ class MainWindow final : public QMainWindow {
     QLabel* m_failed          = nullptr;
     QPushButton* m_start_all  = nullptr;
     QPushButton* m_cancel_all = nullptr;
+    QPushButton* m_check_all  = nullptr;
     QLabel* m_scan_dot        = nullptr;
     QLabel* m_scan_status     = nullptr;
     QLabel* m_activity        = nullptr;
