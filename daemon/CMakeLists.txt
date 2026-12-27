@@ -2,6 +2,7 @@ add_library(hop_daemon STATIC
     src/ble/advertisement.cpp
     src/ble/connection.cpp
     src/ble/listener.cpp
+    src/ble/send_buffer.cpp
     src/ble/socket_watch.cpp
     src/provisioning/completion_flag.cpp
     src/provisioning/controller.cpp

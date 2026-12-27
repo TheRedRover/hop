@@ -7,6 +7,7 @@ add_executable(hop_daemon_tests
     startup_test.cpp
     ble/advertisement_test.cpp
     ble/connection_test.cpp
+    ble/send_buffer_test.cpp
     provisioning/completion_flag_test.cpp
     provisioning/controller_test.cpp
     provisioning/state_machine_test.cpp
