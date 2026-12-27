@@ -291,7 +291,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 Add `-DHOP_BUILD_LINUX_CONFIGURATOR=ON` to the first `cmake` call to build the configurator, its
-tests and the end-to-end tests too. Without an active environment, pass
+tests and the end-to-end tests too. Add `-DHOP_BUILD_DAEMON=OFF` as well to build only the
+configurator, which then needs neither hopd nor `libnm-dev`. Without an active environment, pass
 `-DZCBOR_EXECUTABLE=<venv>/bin/zcbor -DPython3_EXECUTABLE=<venv>/bin/python` instead.
 
 Set `HOP_LOG_LEVEL` to `debug`, `info`, `notice`, `warning` or `err` to choose how much the

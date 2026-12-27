@@ -11,7 +11,13 @@ find_package(OpenSSL 3.0 REQUIRED)
 find_package(Threads REQUIRED)
 
 add_subdirectory(lib)
-add_subdirectory(daemon)
+
+# A build for an operator's workstation needs only the configurator, and hopd would also need
+# NetworkManager's headers.
+option(HOP_BUILD_DAEMON "Build hopd" ON)
+if(HOP_BUILD_DAEMON)
+    add_subdirectory(daemon)
+endif()
 
 # The device needs only hopd, so the Linux configurator is built only on request.
 option(HOP_BUILD_LINUX_CONFIGURATOR "Build the Linux configurator" OFF)
@@ -25,10 +31,14 @@ if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
     add_subdirectory(lib/tests)
-    add_subdirectory(daemon/tests)
+    if(HOP_BUILD_DAEMON)
+        add_subdirectory(daemon/tests)
+    endif()
     if(HOP_BUILD_LINUX_CONFIGURATOR)
         add_subdirectory(configurator/tests)
-        # hopd and the configurator talk to each other, so this needs both.
+    endif()
+    # hopd and the configurator talk to each other, so this needs both.
+    if(HOP_BUILD_DAEMON AND HOP_BUILD_LINUX_CONFIGURATOR)
         add_subdirectory(tests/end_to_end)
     endif()
 endif()
