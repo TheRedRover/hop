@@ -77,12 +77,19 @@ class SendBufferTest : public testing::Test {
 
         const std::array<std::uint8_t, 1> filler{};
         std::size_t count = 0;
-        while (::send(device, filler.data(), filler.size(), MSG_DONTWAIT) == 1) {
+        while (true) {
+            const ssize_t sent = ::send(device, filler.data(), filler.size(), MSG_DONTWAIT);
+            if (sent < 0) {
+                EXPECT_EQ(errno, EAGAIN);
+                return count;
+            }
+            if (sent == 0) {
+                ADD_FAILURE() << "send made no progress";
+                return count;
+            }
+
             ++count;
         }
-
-        EXPECT_EQ(errno, EAGAIN);
-        return count;
     }
 
     /** Read the filler packets and give the socket room again. */
@@ -133,6 +140,28 @@ TEST_F(SendBufferTest, KeepsTheBytesUntilTheSocketHasRoom) {
     EXPECT_EQ(buffer.send(device), 0);
     EXPECT_TRUE(buffer.empty());
     EXPECT_EQ(receive_stream(), make_bytes(15));
+}
+
+TEST_F(SendBufferTest, ReusesSentSpaceAfterAPartialDrain) {
+    // Measure how many one-byte packets fit, then leave the socket buffer small.
+    const std::size_t count = fill();
+    ASSERT_GT(count, 0U);
+    ASSERT_EQ(receive().size(), count);
+
+    SendBuffer buffer(1, count + 1);
+    ASSERT_EQ(buffer.append(make_bytes(count + 1)), 0);
+    ASSERT_EQ(buffer.send(device), 0);
+    ASSERT_FALSE(buffer.empty());
+    EXPECT_EQ(receive_stream(), make_bytes(count));
+
+    // One byte still waits. Only the sent prefix can be reused.
+    EXPECT_EQ(buffer.append(make_bytes(count + 1)), -ENOBUFS);
+    ASSERT_EQ(buffer.append(make_bytes(count, static_cast<std::uint8_t>(count + 1))), 0);
+    ASSERT_EQ(buffer.send(device), 0);
+    EXPECT_EQ(receive_stream(), make_bytes(count, static_cast<std::uint8_t>(count)));
+    ASSERT_EQ(buffer.send(device), 0);
+    EXPECT_EQ(receive_stream(), make_bytes(1, static_cast<std::uint8_t>(2 * count)));
+    EXPECT_TRUE(buffer.empty());
 }
 
 TEST_F(SendBufferTest, RefusesBytesBeyondItsCapacity) {

@@ -42,6 +42,7 @@ class SendBuffer {
     std::size_t m_max_packet;
     std::size_t m_capacity;
     std::vector<std::uint8_t> m_bytes;
+    std::size_t m_offset = 0; ///< First byte still waiting for the socket.
 };
 
 } // namespace hop::daemon::ble
