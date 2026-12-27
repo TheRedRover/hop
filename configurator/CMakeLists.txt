@@ -24,3 +24,4 @@ add_executable(hop-configurator
 )
 set_target_properties(hop-configurator PROPERTIES AUTOMOC ON AUTORCC ON)
 target_link_libraries(hop-configurator PRIVATE hop_linux_configurator Qt6::Widgets)
+install(TARGETS hop-configurator)
