@@ -26,9 +26,26 @@ set_target_properties(hop-configurator PROPERTIES AUTOMOC ON AUTORCC ON)
 target_link_libraries(hop-configurator PRIVATE hop_linux_configurator Qt6::Widgets)
 
 include(GNUInstallDirs)
-install(TARGETS hop-configurator)
+install(TARGETS hop-configurator COMPONENT configurator)
 install(FILES packaging/hop-configurator.desktop
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT configurator)
 install(FILES packaging/hop-configurator.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps COMPONENT configurator)
 
+# `cpack -G DEB` in the build directory makes a Debian package for an operator's workstation. It
+# holds only the configurator: hopd belongs to the device's image.
+set(CPACK_PACKAGE_NAME hop-configurator)
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Sends Wi-Fi settings to HOP devices over Bluetooth LE")
+set(CPACK_PACKAGE_CONTACT "Yevhen Mykhno <yevhen.mykhno@gmail.com>")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/TheRedRover/hop")
+set(CPACK_STRIP_FILES ON)
+set(CPACK_DEB_COMPONENT_INSTALL ON)
+set(CPACK_COMPONENTS_ALL configurator)
+set(CPACK_DEBIAN_CONFIGURATOR_PACKAGE_NAME hop-configurator)
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION net)
+# dpkg-shlibdeps finds the libraries the program links. Qt loads the SVG image plugin only at run
+# time, and the scanner and the channels go through the BlueZ daemon.
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_CONFIGURATOR_PACKAGE_DEPENDS "libqt6svg6, bluez")
+include(CPack)

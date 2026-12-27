@@ -245,7 +245,9 @@ After each channel closes, it asks BlueZ to drop the BLE link, because BlueZ wou
 it open and the device would seem in range. The window keeps one `AttemptQueue` and shows each
 device as a table row.
 
-Run `build/configurator/hop-configurator`.
+Install it from its package, as described in [Install the configurator](#install-the-configurator),
+and start **HOP Configurator** from the application menu. A build tree runs it as
+`build/configurator/hop-configurator`.
 
 1. Click **Open inventory…** to load a CSV file whose first line is `device_id,psk`. Each further
    line holds a device ID and its key as 64 hex digits. Or click **Add device** and type both
@@ -297,6 +299,29 @@ configurator, which then needs neither hopd nor `libnm-dev`. Without an active e
 
 Set `HOP_LOG_LEVEL` to `debug`, `info`, `notice`, `warning` or `err` to choose how much the
 programs log. The default is `info`. Under systemd, hopd logs to the journal.
+
+## Install the configurator
+
+Operators install the configurator as a Debian package. Build the package on the release the
+operators use, because it depends on that release's Qt, libsystemd and OpenSSL. With the zcbor
+environment active:
+
+```sh
+cmake -S . -B build-deb -DCMAKE_BUILD_TYPE=Release -DHOP_BUILD_DAEMON=OFF \
+    -DHOP_BUILD_LINUX_CONFIGURATOR=ON -DBUILD_TESTING=OFF
+cmake --build build-deb
+(cd build-deb && cpack -G DEB)
+```
+
+This makes `build-deb/hop-configurator_0.1.0_amd64.deb`. It holds only the configurator, its menu
+entry and its icon. Install it on an operator's machine:
+
+```sh
+sudo apt install ./hop-configurator_0.1.0_amd64.deb
+```
+
+apt also installs the Qt libraries, the Qt SVG plugin and BlueZ. `sudo apt remove
+hop-configurator` removes the configurator again.
 
 ## Install on the device
 
