@@ -8,6 +8,7 @@
 #include <array>
 #include <cerrno>
 #include <ctime>
+#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <variant>
 
@@ -23,6 +24,12 @@ using systemd::time_handler;
  */
 constexpr std::uint64_t TIMER_ACCURACY_USEC = 1000;
 
+/**
+ * How many bytes may wait for room in the socket. A handshake flight or a reply takes a few
+ * kilobytes at most, so more means the configurator stopped reading.
+ */
+constexpr std::size_t MAX_PENDING_BYTES = 16 * 1024;
+
 } // namespace
 
 std::shared_ptr<Connection> Connection::create(sd_event* event, int fd,
@@ -31,7 +38,7 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd,
                                                provisioning::RequestHandler& handler, int& error,
                                                ConnectionTimeouts timeouts) {
     std::shared_ptr<Connection> connection(new Connection(handler, mtu, timeouts));
-    error = watch_socket(event, connection->m_socket, fd, io_handler<&Connection::on_readable>,
+    error = watch_socket(event, connection->m_socket, fd, io_handler<&Connection::on_io>,
                          connection.get());
     if (error < 0) {
         return nullptr;
@@ -58,7 +65,7 @@ std::shared_ptr<Connection> Connection::create(sd_event* event, int fd,
 Connection::Connection(provisioning::RequestHandler& handler, hop::transport::ble::Mtu mtu,
                        ConnectionTimeouts timeouts)
     : m_handler(handler), m_timeouts(timeouts), m_buffer(std::size_t{mtu.max_receive} + 1),
-      m_send_mtu(mtu.max_send) {}
+      m_send_mtu(mtu.max_send), m_pending(mtu.max_send, MAX_PENDING_BYTES) {}
 
 void Connection::send(const Reply& reply) {
     if (m_phase != Phase::Authenticated) {
@@ -84,6 +91,17 @@ void Connection::send(const Reply& reply) {
 
 bool Connection::is_open() const noexcept {
     return m_phase != Phase::Closed;
+}
+
+void Connection::on_io(int fd, std::uint32_t events) {
+    // Sending may fail and close the socket, and then nothing is left to read.
+    if ((events & EPOLLOUT) != 0 && send_pending() < 0) {
+        return;
+    }
+
+    if ((events & ~std::uint32_t{EPOLLOUT}) != 0) {
+        on_readable(fd);
+    }
 }
 
 void Connection::on_readable(int fd) {
@@ -212,21 +230,35 @@ int Connection::send_packet(std::span<const std::uint8_t> packet) {
         return -ENOTCONN;
     }
 
-    // A full queue means the peer stopped reading. Blocking would stall the event loop, so close.
-    const int fd     = sd_event_source_get_io_fd(m_socket.get());
-    const auto sent  = ::send(fd, packet.data(), packet.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-    const int error  = errno;
-    const auto whole = static_cast<ssize_t>(packet.size());
-
-    if (sent != whole) {
-        const int result = sent < 0 ? -error : -EMSGSIZE;
-        log::failure("Closed the connection: cannot send: ", result);
+    if (m_pending.append(packet) < 0) {
+        log::message(LOG_WARNING, "Closed the connection: the configurator stopped reading");
         close();
-        return result;
+        return -ENOBUFS;
     }
 
-    restart_idle_timer();
-    return 0;
+    const int result = send_pending();
+    if (result >= 0) {
+        restart_idle_timer();
+    }
+
+    return result;
+}
+
+int Connection::send_pending() {
+    int result = m_pending.send(sd_event_source_get_io_fd(m_socket.get()));
+
+    // Wake up for room only while bytes wait, or the loop would spin.
+    if (result >= 0) {
+        result = sd_event_source_set_io_events(m_socket.get(),
+                                               m_pending.empty() ? EPOLLIN : EPOLLIN | EPOLLOUT);
+    }
+
+    if (result < 0) {
+        log::failure("Closed the connection: cannot send: ", result);
+        close();
+    }
+
+    return result;
 }
 
 std::size_t Connection::max_packet_size() const {
@@ -287,6 +319,7 @@ void Connection::close() {
     m_phase = Phase::Closed;
     m_socket.reset();
     m_timer.reset();
+    m_pending.clear();
 }
 
 } // namespace hop::daemon::ble

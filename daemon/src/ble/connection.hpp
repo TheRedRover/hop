@@ -1,6 +1,7 @@
 #ifndef HOP_DAEMON_SRC_BLE_CONNECTION_HPP
 #define HOP_DAEMON_SRC_BLE_CONNECTION_HPP
 
+#include "ble/send_buffer.hpp"
 #include "hop/provisioning/messages.hpp"
 #include "hop/security/tls_session.hpp"
 #include "hop/systemd/handle.hpp"
@@ -82,6 +83,9 @@ class Connection final : public provisioning::Session,
     Connection(provisioning::RequestHandler& handler, hop::transport::ble::Mtu mtu,
                ConnectionTimeouts timeouts);
 
+    /** Send the bytes that wait once the socket has room, then handle input or a hangup. */
+    void on_io(int fd, std::uint32_t events);
+
     /** Receive one packet and pass it to TLS, or notice that the peer hung up. */
     void on_readable(int fd);
 
@@ -94,9 +98,16 @@ class Connection final : public provisioning::Session,
     /** Pass one request to the handler, with this connection as the session. */
     void dispatch(const hop::provisioning::Request& request);
 
-    /** Send one TLS packet without blocking. TLS calls this for every packet it writes. */
+    /**
+     * Send one TLS packet without blocking, or keep it until the socket has room. TLS calls this
+     * for every packet it writes.
+     */
     [[nodiscard]]
     int send_packet(std::span<const std::uint8_t> packet) override;
+
+    /** Send as many of the waiting bytes as the socket takes, and watch for room for the rest. */
+    [[nodiscard]]
+    int send_pending();
 
     /** The configurator's receive MTU, so TLS splits its records to fit. */
     [[nodiscard]]
@@ -121,6 +132,9 @@ class Connection final : public provisioning::Session,
     // One byte longer than the receive MTU, so a longer packet shows up as a full buffer.
     std::vector<std::uint8_t> m_buffer;
     std::size_t m_send_mtu;
+
+    // Bytes that the socket had no room for yet.
+    SendBuffer m_pending;
 
     // A fresh session per connection, so nothing carries over from the last configurator.
     std::unique_ptr<hop::security::TlsSession> m_tls;

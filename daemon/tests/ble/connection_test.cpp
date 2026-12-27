@@ -111,6 +111,9 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         ASSERT_EQ(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fds.data()), 0);
         m_peer = fds[1];
 
+        // The connection owns this end. Tests only fill its queue while it is open.
+        m_device = fds[0];
+
         int error  = 0;
         connection = Connection::create(m_event.get(), fds[0], {send_mtu, MTU}, make_credentials(),
                                         handler, error, timeouts);
@@ -218,6 +221,40 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
         }
     }
 
+    /**
+     * Fill the device's queue until the socket refuses more, as an L2CAP socket does once the
+     * configurator has no credits left. Return the number of filler packets.
+     */
+    std::size_t fill_device_queue() {
+        socklen_t length = sizeof(m_device_buffer);
+        EXPECT_EQ(getsockopt(m_device, SOL_SOCKET, SO_SNDBUF, &m_device_buffer, &length), 0);
+
+        // The smallest buffer the kernel allows, so that a few packets fill it.
+        const int smallest = 1;
+        EXPECT_EQ(setsockopt(m_device, SOL_SOCKET, SO_SNDBUF, &smallest, sizeof(smallest)), 0);
+
+        const std::array<std::uint8_t, 1> filler{};
+        std::size_t count = 0;
+        while (::send(m_device, filler.data(), filler.size(), MSG_DONTWAIT) == 1) {
+            ++count;
+        }
+
+        EXPECT_EQ(errno, EAGAIN);
+        return count;
+    }
+
+    /** Read the filler packets from the configurator's side and give the device room again. */
+    void drain_device_queue(std::size_t count) {
+        std::array<std::uint8_t, MTU> buffer{};
+        for (; count > 0; --count) {
+            ASSERT_EQ(recv(m_peer, buffer.data(), buffer.size(), MSG_DONTWAIT), 1);
+        }
+
+        ASSERT_EQ(
+            setsockopt(m_device, SOL_SOCKET, SO_SNDBUF, &m_device_buffer, sizeof(m_device_buffer)),
+            0);
+    }
+
     FakeHandler handler;
     std::shared_ptr<Connection> connection;
     std::unique_ptr<TlsSession> client;
@@ -236,7 +273,9 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
     }
 
     hop::systemd::EventLoop m_event;
-    int m_peer = -1;
+    int m_peer          = -1;
+    int m_device        = -1;
+    int m_device_buffer = 0;
 };
 
 TEST_F(ConnectionTest, PassesConfigureAndSendsTheReply) {
@@ -426,6 +465,40 @@ TEST_F(ConnectionTest, SplitsPacketsToFitTheConfigurator) {
 
     EXPECT_EQ(receive_reply(), Reply(Accepted{42}));
     EXPECT_EQ(largest_device_packet, SMALLEST_MTU);
+}
+
+TEST_F(ConnectionTest, WaitsForRoomToSendTheHandshake) {
+    const std::size_t filler = fill_device_queue();
+    ASSERT_GT(filler, 0U);
+
+    // The device answers the first flight while its queue is full.
+    ASSERT_EQ(client->continue_handshake(), 0);
+    run_loop();
+    EXPECT_TRUE(connection->is_open());
+
+    drain_device_queue(filler);
+    ASSERT_EQ(handshake(), 1);
+    send_message(make_configure());
+    run_loop();
+
+    EXPECT_EQ(receive_reply(), Reply(Accepted{42}));
+    EXPECT_TRUE(connection->is_open());
+}
+
+TEST_F(ConnectionTest, ClosesWhenTheConfiguratorStopsReading) {
+    ASSERT_EQ(handshake(), 1);
+    ASSERT_GT(fill_device_queue(), 0U);
+
+    // Each reply waits in the queue, until the queue holds more than any flight needs.
+    constexpr int MOST_REQUESTS = 2000;
+    int requests                = 0;
+    for (; requests < MOST_REQUESTS && connection->is_open(); ++requests) {
+        send_message(make_configure());
+        run_loop();
+    }
+
+    EXPECT_FALSE(connection->is_open());
+    EXPECT_GT(requests, 1);
 }
 
 } // namespace
