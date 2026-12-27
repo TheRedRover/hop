@@ -24,4 +24,11 @@ add_executable(hop-configurator
 )
 set_target_properties(hop-configurator PROPERTIES AUTOMOC ON AUTORCC ON)
 target_link_libraries(hop-configurator PRIVATE hop_linux_configurator Qt6::Widgets)
+
+include(GNUInstallDirs)
 install(TARGETS hop-configurator)
+install(FILES packaging/hop-configurator.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/hop-configurator.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+

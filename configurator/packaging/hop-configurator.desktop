@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HOP Configurator
+Comment=Send Wi-Fi settings to HOP devices over Bluetooth LE
+Exec=hop-configurator
+Icon=hop-configurator
+Terminal=false
+Categories=Network;
