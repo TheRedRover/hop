@@ -379,6 +379,8 @@ Wi-Fi on both WPA2/WPA3 and WPA3-only networks.
   shown above.
 - **The configurator runs on Linux only.** Its core in `lib/` is portable, but only the BlueZ
   scanner and the L2CAP transport exist.
+- **The configurator's package fits one release.** It depends on the libraries of the Debian or
+  Ubuntu release it was built on, so each release the operators use needs its own build.
 
 ## Message schema
 
