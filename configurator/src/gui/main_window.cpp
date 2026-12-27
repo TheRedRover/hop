@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -45,6 +46,9 @@ constexpr int ROW_HEIGHT = 48;
 // The width of the panel beside the table.
 constexpr int SIDEBAR_WIDTH = 280;
 
+// The size of the mark in the header, that of its picture.
+constexpr int LOGO_SIZE = 29;
+
 // One attempt at a time, so a person can follow each device in the table.
 constexpr std::size_t PARALLEL_ATTEMPTS = 1;
 
@@ -73,23 +77,6 @@ QPixmap dot_pixmap(QRgb dot, QRgb halo, int dot_size, int ring) {
     painter.drawEllipse(QRectF(0, 0, size, size));
     painter.setBrush(QColor(dot));
     painter.drawEllipse(QRectF(ring, ring, dot_size, dot_size));
-    return pixmap;
-}
-
-/** Draw the tool's mark: a white line icon on a rounded accent square. */
-QPixmap logo_pixmap() {
-    constexpr int SIZE = 29;
-    const qreal ratio  = qApp->devicePixelRatio();
-    QPixmap pixmap(QSize(SIZE, SIZE) * ratio);
-    pixmap.setDevicePixelRatio(ratio);
-    pixmap.fill(Qt::transparent);
-
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(theme::ACCENT));
-    painter.drawRoundedRect(QRectF(0, 0, SIZE, SIZE), 7, 7);
-    painter.drawPixmap(QRect(5, 5, 19, 19), icon_pixmap(QStringLiteral("logo"), 0xFFFFFF, 19));
     return pixmap;
 }
 
@@ -158,7 +145,8 @@ MainWindow::~MainWindow() {
 
 QWidget* MainWindow::create_header() {
     auto* logo = new QLabel(this);
-    logo->setPixmap(logo_pixmap());
+    // The same picture as the icon in the application menu.
+    logo->setPixmap(QIcon(QStringLiteral(":/icons/logo.svg")).pixmap(LOGO_SIZE, LOGO_SIZE));
 
     m_file_name = styled_label({}, QStringLiteral("hint"), this);
     auto* open  = new QPushButton(line_icon(QStringLiteral("folder"), theme::SOFT_TEXT),

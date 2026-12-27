@@ -10,8 +10,8 @@
         <file alias="eye-off.svg">icons/eye-off.svg</file>
         <file alias="folder.svg">icons/folder.svg</file>
         <file alias="key.svg">icons/key.svg</file>
+        <file alias="logo.svg">../../packaging/hop-configurator.svg</file>
         <file alias="play.svg">icons/play.svg</file>
-        <file alias="logo.svg">icons/logo.svg</file>
         <file alias="plus.svg">icons/plus.svg</file>
         <file alias="retry.svg">icons/retry.svg</file>
         <file alias="stop.svg">icons/stop.svg</file>
