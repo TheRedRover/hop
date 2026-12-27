@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
+#include <type_traits>
 
 /**
  * Turn member functions into sd-event and sd-bus callbacks.
@@ -42,10 +43,20 @@ int time_handler(sd_event_source* /*source*/, std::uint64_t /*usec*/, void* user
     return 0;
 }
 
-/** Call void T::method(int fd) when a watched descriptor becomes readable or hangs up. */
+/**
+ * Call void T::method(int fd) when a watched descriptor becomes ready or hangs up. A method that
+ * also takes std::uint32_t events gets the epoll events, for a descriptor watched for more than
+ * one of them.
+ */
 template <auto Method>
-int io_handler(sd_event_source* /*source*/, int fd, std::uint32_t /*events*/, void* userdata) {
-    (static_cast<detail::Object<Method>*>(userdata)->*Method)(fd);
+int io_handler(sd_event_source* /*source*/, int fd, std::uint32_t events, void* userdata) {
+    auto* object = static_cast<detail::Object<Method>*>(userdata);
+    if constexpr (std::is_invocable_v<decltype(Method), decltype(object), int, std::uint32_t>) {
+        (object->*Method)(fd, events);
+    } else {
+        (object->*Method)(fd);
+    }
+
     return 0;
 }
 
