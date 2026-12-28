@@ -345,9 +345,12 @@ hop-configurator` removes the configurator again.
 
 ## Install on the device
 
-A product would ship hopd in its system image, with the device ID and key written during
-manufacturing and exported to the inventory. To try HOP on a Debian-based device, such as a
-Raspberry Pi, build hopd there as above, without the configurator and Qt, and install it:
+For a Raspberry Pi 3 Model B+, [hop-yocto](https://github.com/TheRedRover/hop-yocto)
+provides a Yocto image with `hopd` preinstalled. Its `scripts/flash-sd` tool writes the
+device ID and key to the card and records them in the configurator's inventory.
+
+On a Debian-based device, build hopd there as above, without the configurator and Qt,
+and install it:
 
 ```sh
 sudo cmake --install build
@@ -380,8 +383,52 @@ sudo systemctl start hopd
   code over a socket pair, with the NetworkManager fake. They cover a success, a wrong
   passphrase, a link lost while joining and a wrong key.
 
-The radio is checked by hand: on a Raspberry Pi 3B+ with Debian 13, the configurator has set up
-Wi-Fi on both WPA2/WPA3 and WPA3-only networks.
+### Hardware tests
+
+In manual tests, the Linux configurator sent Wi-Fi credentials over BLE and a Raspberry Pi
+3 Model B+ joined the network on both of these images:
+
+- **HOP Yocto 5.0 (Scarthgap)** with the debug overlay (`kas/hop.yml:kas/debug.yml`).
+- **Debian 13** on both WPA2/WPA3 mixed-mode and WPA3-only networks.
+
+## API documentation and diagrams
+
+Install Doxygen and Graphviz. Doxygen reads the C++ sources directly,
+so you can browse the code without building HOP. Graphviz renders the class, collaboration
+and call graphs as SVG.
+
+```sh
+doxygen docs/Doxyfile
+```
+
+Open `build-docs/html/index.html` in a browser. The home page describes how to port
+the configurator and links to the core interfaces and device-side classes.
+Edit [docs/main.dox](docs/main.dox) to update the map.
+
+## Test coverage
+
+Complete the [build prerequisites](#build) first. Use GCC and its matching `gcov`.
+Install gcovr once with `.local/cddl/bin/pip install gcovr`.
+
+```sh
+. .local/cddl/bin/activate
+cmake -S . -B build-coverage -DHOP_BUILD_LINUX_CONFIGURATOR=ON \
+    -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+    -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS="--coverage -O0 -g1"
+cmake --build build-coverage --parallel 4
+find build-coverage -name '*.gcda' -delete
+ctest --test-dir build-coverage --output-on-failure
+mkdir -p build-coverage/report
+gcovr --root . --filter '^(lib/(include|src)|daemon/src|configurator/src)/' \
+    --html-details build-coverage/report/index.html --print-summary build-coverage
+```
+
+Open `build-coverage/report/index.html` in a browser.
+
+Clearing the counters before each run prevents earlier runs from inflating the results.
+The report includes production code and headers, including the GUI. It excludes test
+fixtures and generated code. The automated tests run without radios, so manual hardware
+checks do not contribute to these numbers. Git ignores both output trees via `/build-*/`.
 
 ## Known limitations
 
