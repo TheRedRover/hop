@@ -235,12 +235,18 @@ class ConnectionTest : public testing::Test, public hop::transport::PacketSink {
 
         const std::array<std::uint8_t, 1> filler{};
         std::size_t count = 0;
-        while (::send(m_device, filler.data(), filler.size(), MSG_DONTWAIT) == 1) {
+        while (true) {
+            const auto sent = ::send(m_device, filler.data(), filler.size(), MSG_DONTWAIT);
+            if (sent < 0) {
+                EXPECT_EQ(errno, EAGAIN);
+                return count;
+            }
+            if (sent == 0) {
+                ADD_FAILURE() << "No progress while filling the send queue";
+                return count;
+            }
             ++count;
         }
-
-        EXPECT_EQ(errno, EAGAIN);
-        return count;
     }
 
     /** Read the filler packets from the configurator's side and give the device room again. */
@@ -499,6 +505,31 @@ TEST_F(ConnectionTest, ClosesWhenTheConfiguratorStopsReading) {
 
     EXPECT_FALSE(connection->is_open());
     EXPECT_GT(requests, 1);
+}
+
+/** A record larger than the request buffer must never be dispatched as a partial request. */
+TEST_F(ConnectionTest, DropsAnOversizedRequestAfterAuthentication) {
+    connect({.alert = milliseconds(50)});
+    ASSERT_EQ(handshake(), 1);
+    send_record(std::vector<std::uint8_t>(hop::provisioning::MAX_REQUEST_SIZE + 1, 0));
+    run_loop();
+    EXPECT_TRUE(handler.requests.empty());
+    wait(milliseconds(150));
+    run_loop();
+    EXPECT_FALSE(connection->is_open());
+}
+
+/** Once authentication fails, later packets on this link cannot restart setup. */
+TEST_F(ConnectionTest, IgnoresPacketsWhileWaitingForThePeerToClose) {
+    connect({}, MTU, make_credentials(OTHER_KEY_HEX));
+    ASSERT_EQ(handshake(), -EPROTO);
+    send_raw_packet({1, 2, 3});
+    run_loop();
+    EXPECT_TRUE(connection->is_open());
+    EXPECT_TRUE(handler.requests.empty());
+    leave();
+    run_loop();
+    EXPECT_FALSE(connection->is_open());
 }
 
 } // namespace

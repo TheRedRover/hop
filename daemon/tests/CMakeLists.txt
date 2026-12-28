@@ -25,3 +25,10 @@ target_compile_definitions(hop_daemon_tests PRIVATE HOPD_PATH="$<TARGET_FILE:hop
 add_dependencies(hop_daemon_tests hopd)
 
 gtest_discover_tests(hop_daemon_tests PROPERTIES LABELS daemon)
+
+# Substitute Unix sockets only for this listener suite. Keep accept, epoll and close real.
+add_executable(hop_listener_tests ble/listener_test.cpp)
+target_link_libraries(hop_listener_tests PRIVATE hop_daemon GTest::gtest_main)
+target_link_options(hop_listener_tests PRIVATE
+    "LINKER:--wrap=socket,--wrap=bind,--wrap=setsockopt,--wrap=getsockopt")
+gtest_discover_tests(hop_listener_tests PROPERTIES LABELS daemon)
