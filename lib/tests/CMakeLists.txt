@@ -34,3 +34,9 @@ add_test(NAME Protocol.MessageSchema
 set_tests_properties(Protocol.MessageSchema PROPERTIES LABELS "lib;protocol")
 
 add_subdirectory(configurator)
+
+# Keep the socket option fake out of the tests that use real sockets.
+add_executable(hop_mtu_tests transport/ble/mtu_test.cpp)
+target_link_libraries(hop_mtu_tests PRIVATE hop_linux_ble GTest::gtest_main)
+target_link_options(hop_mtu_tests PRIVATE "LINKER:--wrap=getsockopt")
+gtest_discover_tests(hop_mtu_tests PROPERTIES LABELS lib)
