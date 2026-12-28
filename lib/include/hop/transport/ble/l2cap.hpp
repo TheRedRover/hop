@@ -14,16 +14,6 @@ struct Mtu {
     std::uint16_t max_receive = 0; ///< Largest packet a read returns.
 };
 
-/**
- * Read both MTUs of a connected L2CAP socket.
- *
- * @param fd The connected socket.
- * @param mtu Receives both MTUs.
- * @return 0, a negative errno, or -EPROTO if the kernel reports a zero MTU.
- */
-[[nodiscard]]
-int read_mtu(int fd, Mtu& mtu);
-
 } // namespace hop::transport::ble
 
 #endif // HOP_LIB_INCLUDE_HOP_TRANSPORT_BLE_L2CAP_HPP

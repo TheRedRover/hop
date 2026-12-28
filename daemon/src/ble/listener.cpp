@@ -4,7 +4,7 @@
 #include "hop/systemd/callback.hpp"
 #include "hop/transport/ble/address.hpp"
 #include "hop/transport/ble/kernel_abi.hpp"
-#include "hop/transport/ble/l2cap.hpp"
+#include "hop/transport/ble/linux_l2cap.hpp"
 #include <cerrno>
 #include <endian.h>
 #include <string>

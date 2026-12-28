@@ -1,5 +1,6 @@
 #include "l2cap_transport.hpp"
 #include "hop/transport/ble/kernel_abi.hpp"
+#include "hop/transport/ble/linux_l2cap.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <endian.h>

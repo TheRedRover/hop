@@ -8,7 +8,7 @@ add_library(hop_linux_configurator STATIC
     src/l2cap_transport.cpp
 )
 target_include_directories(hop_linux_configurator PUBLIC src)
-target_link_libraries(hop_linux_configurator PUBLIC hop_configurator hop_systemd PRIVATE Threads::Threads)
+target_link_libraries(hop_linux_configurator PUBLIC hop_configurator hop_systemd PRIVATE hop_linux_ble Threads::Threads)
 
 # The window. Qt runs it, and every Qt type stays in this target.
 find_package(Qt6 REQUIRED COMPONENTS Widgets)

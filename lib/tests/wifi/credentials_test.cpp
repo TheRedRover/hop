@@ -113,7 +113,8 @@ TEST(Passphrase, CutsTextPastTheLimit) {
 class PassphraseInput : public testing::Test {
   protected:
     void SetUp() override {
-        ASSERT_EQ(pipe2(m_fds, O_NONBLOCK | O_CLOEXEC), 0);
+        ASSERT_EQ(pipe(m_fds), 0);
+        ASSERT_EQ(fcntl(m_fds[0], F_SETFL, O_NONBLOCK), 0);
     }
 
     void TearDown() override {

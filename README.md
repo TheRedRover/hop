@@ -194,8 +194,28 @@ them, and it still acknowledges a success, because the configurator now knows of
 
 ### Writing a configurator for another platform
 
-The core needs OpenSSL and a C++20 compiler, but neither libsystemd nor BlueZ. A new platform
-links `hop_configurator` and implements two interfaces with its own Bluetooth stack:
+Build the core directly from `lib/` with CMake 3.20+, C11, C++20, POSIX file I/O,
+threads and OpenSSL 3. The build host needs zcbor 0.9.3. This build skips systemd,
+BlueZ, Qt and the daemon.
+With zcbor on your PATH, run these commands from the repository root.
+
+```sh
+cmake -S lib -B build-core -DBUILD_TESTING=OFF
+cmake --build build-core
+```
+
+To run the core tests, configure with `-DBUILD_TESTING=ON` and GoogleTest installed,
+rebuild and run `ctest --test-dir build-core --output-on-failure`.
+
+A CMake application can include the core directly. Given a checkout at `vendor/hop`
+and an existing application target called `my_client`, use
+
+```cmake
+add_subdirectory(vendor/hop/lib hop-core)
+target_link_libraries(my_client PRIVATE hop_configurator)
+```
+
+Implement two interfaces with the platform's Bluetooth stack.
 
 | Interface | Header | What it does |
 | --- | --- | --- |

@@ -19,7 +19,7 @@ target_include_directories(hop_daemon PUBLIC src)
 # has no dependencies, so it neither links libnm nor pulls in GLib.
 find_path(NM_DBUS_INTERFACE_DIR nm-dbus-interface.h PATH_SUFFIXES libnm REQUIRED)
 target_include_directories(hop_daemon SYSTEM PUBLIC ${NM_DBUS_INTERFACE_DIR})
-target_link_libraries(hop_daemon PUBLIC hop hop_log hop_systemd PkgConfig::Systemd)
+target_link_libraries(hop_daemon PUBLIC hop hop_log hop_systemd PkgConfig::Systemd PRIVATE hop_linux_ble)
 
 add_executable(hopd src/main.cpp)
 target_link_libraries(hopd PRIVATE hop_daemon)

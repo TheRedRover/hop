@@ -23,7 +23,7 @@ add_executable(hop_lib_tests
     transport/ble/local_name_test.cpp
     wifi/credentials_test.cpp
 )
-target_link_libraries(hop_lib_tests PRIVATE hop hop_log hop_systemd hop_systemd_test_support
+target_link_libraries(hop_lib_tests PRIVATE hop hop_linux_ble hop_log hop_systemd hop_systemd_test_support
                                             OpenSSL::SSL OpenSSL::Crypto GTest::gtest_main)
 
 gtest_discover_tests(hop_lib_tests PROPERTIES LABELS lib)
@@ -33,14 +33,4 @@ add_test(NAME Protocol.MessageSchema
             ${PROJECT_SOURCE_DIR}/lib/protocol/messages.cddl)
 set_tests_properties(Protocol.MessageSchema PROPERTIES LABELS "lib;protocol")
 
-add_executable(hop_configurator_tests
-    configurator/attempt_test.cpp
-    configurator/channel_opener_test.cpp
-    configurator/client_test.cpp
-    configurator/inventory_test.cpp
-    configurator/queue_test.cpp
-    configurator/tls_transport_test.cpp
-)
-target_link_libraries(hop_configurator_tests PRIVATE hop_configurator GTest::gtest_main)
-
-gtest_discover_tests(hop_configurator_tests PROPERTIES LABELS "lib;configurator")
+add_subdirectory(configurator)
