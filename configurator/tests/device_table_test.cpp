@@ -389,6 +389,38 @@ TEST_F(StartableDeviceTest, FollowsACheck) {
     EXPECT_TRUE(row().checkable);
 }
 
+TEST_F(StartableDeviceTest, KeepsStartVisibleUntilTheScannerFindsTheCheckedDeviceAgain) {
+    table.check_queued("3F9A12C4", 7);
+    EXPECT_EQ(row().button_action(), RowAction::Start);
+    EXPECT_EQ(row().action, RowAction::None);
+    table.attempt_stage(7, AttemptStage::Connecting);
+    EXPECT_EQ(row().button_action(), RowAction::Start);
+    EXPECT_EQ(row().action, RowAction::None);
+
+    table.set_nearby({});
+    table.attempt_finished(7, Free{});
+    EXPECT_EQ(row().button_action(), RowAction::Start);
+    EXPECT_EQ(row().action, RowAction::None);
+    EXPECT_FALSE(table.credentials("3F9A12C4").has_value());
+
+    table.set_nearby({"3F9A12C4"});
+    EXPECT_EQ(row().action, RowAction::Start);
+}
+
+TEST_F(StartableDeviceTest, KeepsRetryVisibleAfterFailureButHidesItAfterSuccess) {
+    table.attempt_queued("3F9A12C4", 7);
+    table.attempt_finished(7, Failed{ResultCode::NetworkNotFound});
+    table.set_nearby({});
+    EXPECT_EQ(row().button_action(), RowAction::Retry);
+    EXPECT_EQ(row().action, RowAction::None);
+
+    table.set_nearby({"3F9A12C4"});
+    EXPECT_EQ(row().action, RowAction::Retry);
+    table.attempt_queued("3F9A12C4", 8);
+    table.attempt_finished(8, Succeeded{true});
+    EXPECT_EQ(row().button_action(), RowAction::None);
+}
+
 TEST_F(StartableDeviceTest, OffersAStartAfterACheckFindsTheDeviceFreeOrBusy) {
     table.check_queued("3F9A12C4", 7);
     table.attempt_finished(7, Free{});

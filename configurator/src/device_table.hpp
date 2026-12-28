@@ -32,7 +32,7 @@ enum class AttemptState {
 
 /** What the button of a row does. */
 enum class RowAction {
-    None,  ///< No button: the row cannot start, runs now, or succeeded.
+    None,  ///< No action available.
     Start, ///< Start its first attempt, or one after a check found the device free or busy.
     Retry, ///< Start a new attempt after one that did not succeed.
 };
@@ -52,6 +52,10 @@ struct DeviceRow {
     bool checking    = false; ///< Its latest task is a status check, not an attempt.
     bool checkable   = false; ///< Its device can be asked what it is doing now.
     bool removable   = true;  ///< Its row has something to remove and no attempt of it runs.
+
+    /** Which button to show, even when a check or a missing advertisement disables it. */
+    [[nodiscard]]
+    RowAction button_action() const;
 };
 
 /**
@@ -69,7 +73,7 @@ class DeviceTable {
 
     /**
      * Take the devices that the scanner hears now. A device that has gone stays in the table,
-     * without a Start button until the scanner hears it again.
+     * with its action disabled until the scanner hears it again.
      */
     void set_nearby(const std::vector<std::string>& device_ids);
 

@@ -15,51 +15,33 @@ bool lists(const std::vector<InventoryEntry>& entries, const std::string& device
         entries, [&](const InventoryEntry& entry) { return entry.device_id == device_id; });
 }
 
-/** Return what the button of a row does once its issues and progress are known. */
-RowAction action_of(const DeviceRow& row) {
-    if (!row.nearby || !row.issues.is_ready()) {
-        return RowAction::None;
-    }
+} // namespace
 
-    switch (row.state) {
+RowAction DeviceRow::button_action() const {
+    switch (state) {
         case AttemptState::NotStarted:
             return RowAction::Start;
         case AttemptState::Queued:
         case AttemptState::Running:
-            return RowAction::None;
+            return checking ? RowAction::Start : RowAction::None;
         case AttemptState::Finished:
             break;
     }
 
     // A configured device needs nothing more. A check that found the device free or busy leaves
     // nothing to retry. Any other end may go better another time.
-    if (!row.outcome.has_value()) {
+    if (!outcome.has_value()) {
         return RowAction::Retry;
     }
 
-    if (std::holds_alternative<Succeeded>(*row.outcome)) {
+    if (std::holds_alternative<Succeeded>(*outcome)) {
         return RowAction::None;
     }
 
-    const bool checked = std::holds_alternative<Free>(*row.outcome) ||
-                         std::holds_alternative<InProgress>(*row.outcome);
+    const bool checked =
+        std::holds_alternative<Free>(*outcome) || std::holds_alternative<InProgress>(*outcome);
     return checked ? RowAction::Start : RowAction::Retry;
 }
-
-/** Return whether the device of a row can be asked what it is doing now. */
-bool checkable(const DeviceRow& row) {
-    if (!row.nearby || !row.issues.is_ready() || row.state == AttemptState::Queued ||
-        row.state == AttemptState::Running) {
-        return false;
-    }
-
-    // A device that was told about its success has closed setup and answers nobody.
-    const auto* succeeded =
-        row.outcome.has_value() ? std::get_if<Succeeded>(&*row.outcome) : nullptr;
-    return succeeded == nullptr || !succeeded->acknowledged;
-}
-
-} // namespace
 
 void DeviceTable::load_inventory(std::vector<InventoryEntry> entries) {
     m_inventory = std::move(entries);
@@ -256,11 +238,16 @@ std::vector<DeviceTable::KeyedRow> DeviceTable::build() const {
             }
         }
 
-        row.action    = action_of(row);
-        row.checkable = checkable(row);
-        // A found device in range without a key or an outcome would come straight back as it is.
         const bool running =
             row.state == AttemptState::Queued || row.state == AttemptState::Running;
+        if (row.nearby && row.issues.is_ready() && !running) {
+            row.action = row.button_action();
+            // An acknowledged device has closed setup and answers nobody.
+            const auto* success = row.outcome ? std::get_if<Succeeded>(&*row.outcome) : nullptr;
+            row.checkable       = success == nullptr || !success->acknowledged;
+        }
+
+        // A found device in range without a key or an outcome would come straight back as it is.
         const bool empty =
             row.only_found && row.nearby && row.key == KeySource::None && !row.outcome;
         row.removable = !running && !empty;

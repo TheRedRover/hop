@@ -215,7 +215,7 @@ const QString RETRY_TEXT = QStringLiteral("Retry");
 
 /** Return the text of the action button, which is disabled for a row that cannot start yet. */
 QString action_text(const DeviceRow& row) {
-    switch (row.action) {
+    switch (row.button_action()) {
         case RowAction::Start:
             return START_TEXT;
         case RowAction::Retry:
@@ -224,7 +224,7 @@ QString action_text(const DeviceRow& row) {
             break;
     }
 
-    return row.state == AttemptState::NotStarted ? START_TEXT : QString();
+    return {};
 }
 
 } // namespace
