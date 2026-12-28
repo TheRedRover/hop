@@ -268,6 +268,10 @@ int FakeNetworkManager::on_call(sd_bus_message* call, void* userdata, sd_bus_err
             return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_INVALID_ARGS, "Bad Update2");
         }
 
+        if (fake->refuse_save) {
+            return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_ACCESS_DENIED, "Denied");
+        }
+
         fake->profile_saved = (flags & NM_SETTINGS_UPDATE2_FLAG_TO_DISK) != 0;
         return sd_bus_reply_method_return(call, "a{sv}", 0);
     }
@@ -475,6 +479,12 @@ int FakeNetworkManager::activate(sd_bus_message* call) {
     }
 
     profile_exists = true;
+    if (lose_activation_reply) {
+        return sd_bus_reply_method_errorf(call, SD_BUS_ERROR_NO_REPLY, "No reply");
+    }
+    if (missing_activation_path) {
+        return sd_bus_reply_method_return(call, "ooa{sv}", PROFILE_PATH.data(), "/", 0);
+    }
     const int result =
         sd_bus_reply_method_return(call, "ooa{sv}", PROFILE_PATH.data(), ACTIVATION_PATH.data(), 0);
     if (result < 0) {

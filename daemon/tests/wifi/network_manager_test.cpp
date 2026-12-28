@@ -101,7 +101,7 @@ TEST_F(NetworkManagerTest, SavesTheProfileOnceTheDeviceIsActivated) {
         {NM_DEVICE_STATE_IP_CONFIG, 0, 150ms},
         {NM_DEVICE_STATE_ACTIVATED, 0, 160ms},
     };
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
     network_manager.stop();
@@ -125,7 +125,7 @@ TEST_F(NetworkManagerTest, FailsWithoutAWifiDevice) {
 
 TEST_F(NetworkManagerTest, RunsOneAttemptAtATime) {
     network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const WifiCredentials credentials{"hop-dev", "passphrase", PersonalSecurity::Wpa3Only};
     bool succeeded = false;
@@ -139,7 +139,7 @@ TEST_F(NetworkManagerTest, RunsOneAttemptAtATime) {
 TEST_F(NetworkManagerTest, ReportsARejectedPassphraseAfterDeletingTheProfile) {
     network_manager.states_after_activation = {{NM_DEVICE_STATE_PREPARE},
                                                {NM_DEVICE_STATE_NEED_AUTH}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
 
@@ -151,7 +151,7 @@ TEST_F(NetworkManagerTest, ReportsARejectedPassphraseAfterDeletingTheProfile) {
 TEST_F(NetworkManagerTest, ReportsTheReasonOfAFailedDevice) {
     network_manager.states_after_activation = {
         {NM_DEVICE_STATE_PREPARE}, {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
 
@@ -161,7 +161,7 @@ TEST_F(NetworkManagerTest, ReportsTheReasonOfAFailedDevice) {
 
 TEST_F(NetworkManagerTest, TimesOutWhenTheDeviceKeepsConnecting) {
     network_manager.states_after_activation = {{NM_DEVICE_STATE_PREPARE}, {NM_DEVICE_STATE_CONFIG}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
 
@@ -172,7 +172,7 @@ TEST_F(NetworkManagerTest, TimesOutWhenTheDeviceKeepsConnecting) {
 /** A refused request creates no profile, so there is nothing to delete. */
 TEST_F(NetworkManagerTest, ReportsARefusedActivation) {
     network_manager.refuse_activation = true;
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
     network_manager.stop();
@@ -187,7 +187,7 @@ TEST_F(NetworkManagerTest, CannotKnowTheOutcomeIfTheProfileStays) {
     network_manager.refuse_delete           = true;
     network_manager.states_after_activation = {
         {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
     network_manager.stop();
@@ -199,7 +199,7 @@ TEST_F(NetworkManagerTest, CannotKnowTheOutcomeIfTheProfileStays) {
 
 TEST_F(NetworkManagerTest, AcceptsAnSsidWithEmbeddedZeros) {
     network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect(std::string("hop\0dev", 7));
 
@@ -211,7 +211,7 @@ TEST_F(NetworkManagerTest, AcceptsAnSsidWithEmbeddedZeros) {
 TEST_F(NetworkManagerTest, ChecksTheActiveConnectionOnce) {
     network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED},
                                                {NM_DEVICE_STATE_ACTIVATED}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
     network_manager.stop();
@@ -225,7 +225,7 @@ TEST_F(NetworkManagerTest, ChecksTheActiveConnectionOnce) {
 TEST_F(NetworkManagerTest, FailsWhenTheDeviceDisconnectsDuringTheCheck) {
     network_manager.disconnect_during_check = true;
     network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
 
@@ -239,7 +239,7 @@ TEST_F(NetworkManagerTest, RejectsAnotherActiveConnection) {
     network_manager.active_connection       = OTHER_ACTIVE;
     network_manager.states_after_activation = {
         {NM_DEVICE_STATE_PREPARE}, {NM_DEVICE_STATE_DISCONNECTED}, {NM_DEVICE_STATE_ACTIVATED}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
 
@@ -251,7 +251,7 @@ TEST_F(NetworkManagerTest, RejectsAnotherActiveConnection) {
 TEST_F(NetworkManagerTest, DeletesTheProfileWhenTheActiveConnectionIsUnreadable) {
     network_manager.refuse_active_connection = true;
     network_manager.states_after_activation  = {{NM_DEVICE_STATE_ACTIVATED}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const Outcome outcome = connect();
 
@@ -263,7 +263,7 @@ TEST_F(NetworkManagerTest, DeletesTheProfileWhenTheActiveConnectionIsUnreadable)
 TEST_F(NetworkManagerTest, UsesAFreshProfileUuidForEachAttempt) {
     network_manager.states_after_activation = {
         {NM_DEVICE_STATE_FAILED, NM_DEVICE_STATE_REASON_SSID_NOT_FOUND}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     EXPECT_EQ(connect().failure, ResultCode::NetworkNotFound);
     EXPECT_EQ(connect().failure, ResultCode::NetworkNotFound);
@@ -276,7 +276,7 @@ TEST_F(NetworkManagerTest, UsesAFreshProfileUuidForEachAttempt) {
 /** Destroying the adapter cancels the attempt, and neither callback runs. */
 TEST_F(NetworkManagerTest, DestroyingTheAdapterRunsNoCallback) {
     network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED, 0, 50ms}};
-    create();
+    ASSERT_NO_FATAL_FAILURE(create());
 
     const WifiCredentials credentials{"hop-dev", "passphrase", PersonalSecurity::Wpa3Only};
     ASSERT_TRUE(adapter->connect_async(credentials, {[](auto) { FAIL(); }, [] { FAIL(); }}));
@@ -285,6 +285,63 @@ TEST_F(NetworkManagerTest, DestroyingTheAdapterRunsNoCallback) {
     // Let the reply and the signal arrive. A callback would fail the test.
     const auto deadline = std::chrono::steady_clock::now() + 100ms;
     run_until([&] { return std::chrono::steady_clock::now() >= deadline; });
+}
+
+/** A working association alone cannot survive a reboot. */
+TEST_F(NetworkManagerTest, DeletesTheCandidateBeforeReportingASaveFailure) {
+    network_manager.refuse_save             = true;
+    network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    ASSERT_NO_FATAL_FAILURE(create());
+
+    const Outcome outcome = connect();
+    network_manager.stop();
+
+    EXPECT_FALSE(outcome.unresolved);
+    EXPECT_EQ(outcome.failure, ResultCode::ConnectionFailed);
+    EXPECT_TRUE(outcome.profile_deleted_first);
+    EXPECT_FALSE(network_manager.profile_exists);
+    EXPECT_FALSE(network_manager.profile_saved);
+}
+
+/** A failed rollback leaves a candidate that startup cleanup must deal with. */
+TEST_F(NetworkManagerTest, CannotConfirmRollbackAfterASaveFailure) {
+    network_manager.refuse_save             = true;
+    network_manager.refuse_delete           = true;
+    network_manager.states_after_activation = {{NM_DEVICE_STATE_ACTIVATED}};
+    ASSERT_NO_FATAL_FAILURE(create());
+
+    const Outcome outcome = connect();
+    network_manager.stop();
+
+    EXPECT_TRUE(outcome.unresolved);
+    EXPECT_TRUE(network_manager.profile_exists);
+    EXPECT_FALSE(network_manager.profile_saved);
+}
+
+/** A lost reply does not imply that NetworkManager refused the request. */
+TEST_F(NetworkManagerTest, LeavesALostActivationReplyUnresolved) {
+    network_manager.lose_activation_reply = true;
+    ASSERT_NO_FATAL_FAILURE(create());
+
+    const Outcome outcome = connect();
+    network_manager.stop();
+
+    EXPECT_TRUE(outcome.unresolved);
+    EXPECT_TRUE(network_manager.profile_exists);
+    EXPECT_FALSE(network_manager.profile_saved);
+}
+
+/** Without a usable activation path, the adapter cannot verify the connection. */
+TEST_F(NetworkManagerTest, RejectsAMissingActivationPath) {
+    network_manager.missing_activation_path = true;
+    ASSERT_NO_FATAL_FAILURE(create());
+
+    const Outcome outcome = connect();
+    network_manager.stop();
+
+    EXPECT_TRUE(outcome.unresolved);
+    EXPECT_EQ(network_manager.active_connection_reads, 0);
+    EXPECT_FALSE(network_manager.profile_saved);
 }
 
 } // namespace

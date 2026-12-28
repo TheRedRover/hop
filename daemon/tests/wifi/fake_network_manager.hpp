@@ -60,7 +60,10 @@ class FakeNetworkManager {
     bool refuse_list_profiles     = false;            ///< ListConnections fails.
     bool refuse_activation        = false;            ///< AddAndActivateConnection2 fails.
     bool refuse_active_connection = false;            ///< Reading ActiveConnection fails.
-    bool refuse_delete            = false;            ///< Delete fails.
+    bool refuse_save              = false;            ///< Update2 cannot persist the candidate.
+    bool lose_activation_reply    = false; ///< Profile exists, but the caller gets NoReply.
+    bool missing_activation_path  = false; ///< The reply has no usable activation path.
+    bool refuse_delete            = false; ///< Delete fails.
     bool disconnect_during_check  = false; ///< DISCONNECTED arrives before ActiveConnection.
 
     // Records.
