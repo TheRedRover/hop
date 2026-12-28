@@ -132,4 +132,16 @@ TEST_F(ManagedObjectsTest, StopsAtAPropertyThatWasNotRead) {
               0);
 }
 
+/** An array of strings cannot be interpreted as a property dictionary. */
+TEST_F(ManagedObjectsTest, RejectsTheWrongPropertyTypeBeforeVisiting) {
+    ASSERT_GE(sd_bus_message_append(message.get(), "as", 1, "Powered"), 0);
+    seal(message.get());
+    EXPECT_LT(read_properties(message.get(),
+                              [](std::string_view, sd_bus_message*) {
+                                  ADD_FAILURE() << "Unexpected property";
+                                  return 0;
+                              }),
+              0);
+}
+
 } // namespace

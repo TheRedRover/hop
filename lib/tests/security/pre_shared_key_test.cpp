@@ -68,4 +68,11 @@ TEST(PreSharedKey, ReportsWhyAFileHoldsNoKey) {
     std::filesystem::remove(path);
 }
 
+/** Opening a directory can succeed even though reading key bytes from it fails. */
+TEST(PreSharedKey, ReportsAReadErrorAfterOpeningThePath) {
+    int error = 0;
+    EXPECT_FALSE(PreSharedKey::read_file(testing::TempDir().c_str(), error).has_value());
+    EXPECT_EQ(error, -EISDIR);
+}
+
 } // namespace

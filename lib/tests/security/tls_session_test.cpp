@@ -46,6 +46,9 @@ class Outbox final : public hop::transport::PacketSink {
   public:
     /** Copy the packet into the queue for later delivery. */
     int send_packet(std::span<const std::uint8_t> packet) override {
+        if (send_error != 0) {
+            return send_error;
+        }
         packets.emplace_back(packet.begin(), packet.end());
         return 0;
     }
@@ -65,7 +68,8 @@ class Outbox final : public hop::transport::PacketSink {
         packets.clear();
     }
 
-    std::deque<Packet> packets;                                  ///< Sent packets, in order.
+    int send_error = 0;         ///< Negative errno to return instead of sending.
+    std::deque<Packet> packets; ///< Sent packets, in order.
     std::size_t limit = std::numeric_limits<std::size_t>::max(); ///< Peer packet limit.
 };
 
@@ -351,6 +355,21 @@ TEST_F(TlsSessionTest, StartsAFreshSessionAfterReconnecting) {
     EXPECT_EQ(server->receive_packet(old_record), 0);
     std::array<std::uint8_t, 16> buffer{};
     EXPECT_EQ(server->read_message(buffer), -EPROTO);
+}
+
+/** Preserve the link error so the caller can distinguish it from a rejected handshake. */
+TEST_F(TlsSessionTest, ReportsALinkFailureDuringTheHandshake) {
+    client_outbox.send_error = -ECONNRESET;
+    EXPECT_EQ(client->continue_handshake(), -ECONNRESET);
+    EXPECT_TRUE(client_outbox.packets.empty());
+}
+
+/** Once connected, the sender must still report a failed write to the channel. */
+TEST_F(TlsSessionTest, ReportsALinkFailureAfterTheHandshake) {
+    establish();
+    server_outbox.send_error = -EPIPE;
+    EXPECT_EQ(server->send_message(bytes_of("reply")), -EPIPE);
+    EXPECT_TRUE(server_outbox.packets.empty());
 }
 
 } // namespace

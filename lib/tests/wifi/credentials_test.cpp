@@ -169,4 +169,9 @@ TEST_F(PassphraseInput, RejectsOverlongLine) {
     EXPECT_EQ(m_error, -EMSGSIZE);
 }
 
+/** Unknown security modes must never fall back to a supported mode. */
+TEST(WifiCredentials, RejectsAnUnknownSecurityMode) {
+    EXPECT_FALSE(is_valid_credentials({"Office", "test-pass", PersonalSecurity{99}}));
+}
+
 } // namespace

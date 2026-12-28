@@ -58,7 +58,8 @@ struct FakeDevice {
     int configures_lost          = 0;    ///< This many Configures never arrive, and the link drops.
     int links_lost_while_joining = 0;    ///< This many links drop while the device joins.
     int connects_refused         = 0;    ///< This many connects after the first one fail.
-    bool hangs_up                = true; ///< Whether it closes the link after an Acknowledge.
+    bool lose_acknowledge        = false; ///< The link drops during the final send.
+    bool hangs_up                = true;  ///< Whether it closes the link after an Acknowledge.
 
     std::vector<Request> requests;   ///< Every request, in order.
     int connects                = 0; ///< Every connect, refused ones included.
@@ -81,6 +82,9 @@ class FakeLink final : public Transport {
         } else if (std::holds_alternative<GetStatus>(*request)) {
             answer_get_status();
         } else if (std::holds_alternative<Acknowledge>(*request)) {
+            if (m_device.lose_acknowledge) {
+                return -ECONNRESET;
+            }
             m_acknowledged = true;
             m_lost         = m_device.hangs_up;
         }
@@ -485,6 +489,20 @@ TEST_F(AttemptTest, ChecksADeviceItCannotReach) {
     ASSERT_TRUE(std::holds_alternative<Unreachable>(outcome));
     EXPECT_EQ(std::get<Unreachable>(outcome).error, -EHOSTDOWN);
     EXPECT_EQ(device.connects, 3);
+}
+
+/** A lost acknowledgement does not undo a successful join or start a second one. */
+TEST_F(AttemptTest, KeepsSuccessWhenTheAcknowledgementCannotBeSent) {
+    device.lose_acknowledge      = true;
+    const AttemptOutcome outcome = run();
+
+    ASSERT_TRUE(std::holds_alternative<Succeeded>(outcome));
+    EXPECT_FALSE(std::get<Succeeded>(outcome).acknowledged);
+    EXPECT_EQ(device.connects, 1);
+    EXPECT_EQ(device.waits_after_acknowledge, 0);
+    const Configure sent = sent_configure();
+    EXPECT_EQ(device.requests,
+              (std::vector<Request>{GetStatus{}, sent, Acknowledge{sent.attempt_id}}));
 }
 
 } // namespace

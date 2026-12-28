@@ -245,4 +245,18 @@ TEST(TlsTransport, CarriesRequestsAndRepliesOfTheClient) {
     EXPECT_EQ(client.receive(1s, error), expected) << error;
 }
 
+/** An expired deadline must not consume the next packet from the channel. */
+TEST(TlsTransport, CanReceiveAfterAnExpiredDeadline) {
+    FakeDevice* device = nullptr;
+    int error          = 0;
+    auto transport     = connect(std::make_unique<FakeDevice>(), device, error);
+    ASSERT_NE(transport, nullptr) << error;
+    ASSERT_EQ(transport->send_packet(bytes_of("next")), 0);
+
+    Packet buffer(transport->max_receive_size());
+    EXPECT_EQ(transport->receive_packet(buffer, 0ms), -ETIMEDOUT);
+    ASSERT_EQ(transport->receive_packet(buffer, 1s), 4);
+    EXPECT_TRUE(std::ranges::equal(std::span(buffer).first(4), bytes_of("next")));
+}
+
 } // namespace
