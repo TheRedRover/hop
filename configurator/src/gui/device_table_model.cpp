@@ -89,7 +89,7 @@ QString result_text(provisioning::ResultCode code) {
         case provisioning::ResultCode::Interrupted:
             return QStringLiteral("Join interrupted");
         case provisioning::ResultCode::AuthenticationFailed:
-            return QStringLiteral("Wrong passphrase");
+            return QStringLiteral("Wi-Fi authentication failed");
         case provisioning::ResultCode::NetworkNotFound:
             return QStringLiteral("Network not found");
         case provisioning::ResultCode::NoAddress:
