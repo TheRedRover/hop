@@ -5,8 +5,25 @@
 /.cache/
 /.local/
 
-# Secrets and radio captures must never reach Git.
+# Private notes, credentials and device inventories
+.private/
+.env
+.env.*
+credentials/
+.ssh/
+id_ed25519
+id_ed25519_*
+id_rsa
+id_rsa_*
+*.key
+*.pem
+*.p12
+*.csv
 psk
+
+# Radio captures and persistent system journals
 *.btsnoop
 *.pcap
 *.pcapng
+*.journal
+*.journal~
