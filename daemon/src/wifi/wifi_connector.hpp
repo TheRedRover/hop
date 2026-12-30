@@ -8,7 +8,13 @@
 
 namespace hop::daemon::wifi {
 
-/** Connects to Wi-Fi in the background: NetworkManager in hopd, a fake in tests. */
+/**
+ * Connects to Wi-Fi in the background: NetworkManager in hopd, a fake in tests.
+ *
+ * Success means that the device joined the network, got an IPv4 address and saved the network,
+ * because setup ends with it and the device must join again after a reboot. A failure leaves the
+ * saved networks as they were.
+ */
 class WifiConnector {
   public:
     /** Receives std::nullopt on success, or why the connection failed. */
@@ -27,7 +33,8 @@ class WifiConnector {
     virtual ~WifiConnector() = default;
 
     /**
-     * Start connecting to the network.
+     * Start connecting to the network. The device joins one network at a time, so call this only
+     * when no attempt is pending. A callback may already start the next attempt.
      *
      * @param credentials The network to join. They are read only during this call.
      * @param callbacks Run later from the event loop with the outcome, never during this call.
