@@ -41,6 +41,8 @@ progress-body = {0: progress-stage}
 
 ; Result codes: 1 interrupted, 2 authentication failed, 3 network not found,
 ; 4 no address, 5 timeout, 6 connection failed. Unknown codes mean failure.
+; A code names the likely cause, not a certain one: a weak signal can also give
+; authentication failed.
 ; Error codes: 1 invalid credentials, 2 attempt active,
 ; 3 attempt already completed, 4 configuration closed.
 error-code = uint

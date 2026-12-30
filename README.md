@@ -437,6 +437,11 @@ checks do not contribute to these numbers. Git ignores both output trees via `/b
   looks ready. **Start** or a status check then acknowledges that earlier success without
   sending the network again. The device stays on the network it joined, even if the form names
   another one.
+- **A wrong passphrase and a weak signal look alike.** When the device sees a protected network
+  but cannot join it within 25 seconds, NetworkManager assumes a wrong passphrase and asks for
+  another one. hopd reports that as `AuthenticationFailed`, so a weak signal or a driver problem
+  can get it too. On a WPA3-only network this timeout is the only sign of a wrong passphrase, so
+  the report takes about 25 seconds.
 - **Cancelling stops only the laptop.** A device that has accepted a Configure finishes joining,
   and the next attempt or status check learns the outcome.
 - **A device that goes is seen late.** The scanner follows BlueZ, which forgets a device about
