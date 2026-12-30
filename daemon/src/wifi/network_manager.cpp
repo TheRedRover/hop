@@ -4,6 +4,7 @@
 #include "hop/systemd/callback.hpp"
 #include "wifi/device_lookup.hpp"
 #include "wifi/failure_reason.hpp"
+#include "wifi/profile_cleanup.hpp"
 #include "wifi/profile_settings.hpp"
 #include <cerrno>
 #include <ctime>
@@ -33,6 +34,11 @@ std::unique_ptr<NetworkManager> NetworkManager::create(sd_bus* bus, sd_event* ev
                                                        Timeouts timeouts, int& error) {
     std::string device;
     error = find_wifi_device(bus, device);
+    if (error < 0) {
+        return nullptr;
+    }
+
+    error = delete_stale_profiles(bus);
     if (error < 0) {
         return nullptr;
     }

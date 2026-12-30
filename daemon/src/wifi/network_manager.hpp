@@ -27,13 +27,14 @@ struct Timeouts {
 class NetworkManager final : public WifiConnector {
   public:
     /**
-     * Find the Wi-Fi device and create the adapter. The lookup blocks on D-Bus, so call this
-     * before the event loop runs.
+     * Find the Wi-Fi device, delete the profiles that an interrupted run left, and create the
+     * adapter. The calls block on D-Bus, so call this before the event loop runs.
      *
      * @param bus The system bus, attached to the event loop. It must outlive the adapter.
      * @param event The loop that runs D-Bus replies and timers. It must outlive the adapter.
      * @param timeouts Time limits of each attempt.
-     * @param error Receives a negative errno-style value from find_wifi_device() on failure.
+     * @param error Receives a negative errno-style value from find_wifi_device() or
+     *              delete_stale_profiles() on failure.
      * @return The adapter, or nullptr if error is set.
      */
     [[nodiscard]]
@@ -43,7 +44,7 @@ class NetworkManager final : public WifiConnector {
     NetworkManager(const NetworkManager&)            = delete;
     NetworkManager& operator=(const NetworkManager&) = delete;
 
-    /** Cancel the pending attempt. Its profile stays in NetworkManager for the startup cleanup. */
+    /** Cancel the pending attempt. Its profile stays in NetworkManager until create() runs. */
     ~NetworkManager() override = default;
 
     /** Start an attempt with a fresh profile UUID. Return false if one is already running. */

@@ -10,7 +10,6 @@
 #include "provisioning/controller.hpp"
 #include "provisioning/service.hpp"
 #include "wifi/network_manager.hpp"
-#include "wifi/profile_cleanup.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -163,18 +162,11 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Blocks on D-Bus, which is fine before the loop runs.
+    // Blocks on D-Bus, which is fine before the loop runs. It also deletes the profiles of an
+    // interrupted run, so none is left once configurators can connect.
     auto wifi = hop::daemon::wifi::NetworkManager::create(bus, loop, {}, error);
     if (!wifi) {
-        hop::log::failure("Cannot find the Wi-Fi device: ", error);
-        return EXIT_FAILURE;
-    }
-
-    // A profile from an interrupted run could hold the device in a failed connection. Blocks
-    // too, which also ensures that no stale profile is left once configurators can connect.
-    error = hop::daemon::wifi::delete_stale_profiles(bus);
-    if (error < 0) {
-        hop::log::failure("Cannot list the Wi-Fi profiles: ", error);
+        hop::log::failure("Cannot set up Wi-Fi: ", error);
         return EXIT_FAILURE;
     }
 

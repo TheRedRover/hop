@@ -1,5 +1,6 @@
 #include "wifi/network_manager.hpp"
 #include "fake_network_manager.hpp"
+#include "wifi/profile_settings.hpp"
 #include <cerrno>
 #include <chrono>
 #include <gtest/gtest.h>
@@ -7,11 +8,13 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
 using namespace std::chrono_literals;
 using hop::daemon::wifi::NetworkManager;
+using hop::daemon::wifi::OWNER_VALUE;
 using hop::daemon::wifi::Timeouts;
 using hop::daemon::wifi::fake::FakeNetworkManager;
 using hop::daemon::wifi::fake::StateChange;
@@ -20,8 +23,9 @@ using hop::systemd::EventLoop;
 using hop::wifi::PersonalSecurity;
 using hop::wifi::WifiCredentials;
 
-constexpr std::string_view WIFI_DEVICE  = "/org/freedesktop/NetworkManager/Devices/3";
-constexpr std::string_view OTHER_ACTIVE = "/org/freedesktop/NetworkManager/ActiveConnection/6";
+constexpr std::string_view WIFI_DEVICE   = "/org/freedesktop/NetworkManager/Devices/3";
+constexpr std::string_view OTHER_ACTIVE  = "/org/freedesktop/NetworkManager/ActiveConnection/6";
+constexpr std::string_view STALE_PROFILE = "/org/freedesktop/NetworkManager/Settings/11";
 
 /** What a test sees of one attempt's end. */
 struct Outcome {
@@ -121,6 +125,26 @@ TEST_F(NetworkManagerTest, FailsWithoutAWifiDevice) {
     int error = 0;
     EXPECT_EQ(NetworkManager::create(network_manager.bus(), nullptr, {}, error), nullptr);
     EXPECT_EQ(error, -ENODEV);
+}
+
+TEST_F(NetworkManagerTest, DeletesStaleProfilesOnCreation) {
+    network_manager.profiles = {
+        {.path = std::string(STALE_PROFILE), .saved = false, .owner = std::string(OWNER_VALUE)},
+    };
+    ASSERT_NO_FATAL_FAILURE(create());
+    network_manager.stop();
+
+    EXPECT_EQ(network_manager.deleted_profiles, std::vector{std::string(STALE_PROFILE)});
+}
+
+/** Without the list the adapter cannot know whether a stale profile holds the device. */
+TEST_F(NetworkManagerTest, FailsWhenProfilesCannotBeListed) {
+    network_manager.refuse_list_profiles = true;
+    ASSERT_TRUE(network_manager.start());
+
+    int error = 0;
+    EXPECT_EQ(NetworkManager::create(network_manager.bus(), nullptr, {}, error), nullptr);
+    EXPECT_EQ(error, -EACCES);
 }
 
 TEST_F(NetworkManagerTest, RunsOneAttemptAtATime) {
