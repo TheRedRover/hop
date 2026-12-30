@@ -21,8 +21,8 @@ ResultCode result_for_device_failure(std::uint32_t reason) noexcept {
         case NM_DEVICE_STATE_REASON_IP_ADDRESS_DUPLICATE:
             return ResultCode::NoAddress;
 
-        // A disconnect or timeout during association can mean a wrong passphrase, a weak signal
-        // or a busy access point.
+        // On a protected network NetworkManager reports a broken handshake or a slow join through
+        // NEED_AUTH, not with these reasons. If they come anyway, they name no single cause.
         case NM_DEVICE_STATE_REASON_SUPPLICANT_DISCONNECT:
         case NM_DEVICE_STATE_REASON_SUPPLICANT_TIMEOUT:
         default:
